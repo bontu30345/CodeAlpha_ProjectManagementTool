@@ -1,0 +1,11 @@
+export function pickRecipients(input: {
+  actorId: string;
+  assigneeId?: string | null;
+  priorCommenterIds?: string[];
+}): string[] {
+  const ids = new Set<string>();
+  if (input.assigneeId) ids.add(input.assigneeId);
+  for (const id of input.priorCommenterIds ?? []) ids.add(id);
+  ids.delete(input.actorId);
+  return [...ids];
+}

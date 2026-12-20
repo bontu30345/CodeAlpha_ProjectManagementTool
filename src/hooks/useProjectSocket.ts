@@ -2,12 +2,15 @@
 import { useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 
-export type BoardEventName = "card:created" | "card:moved" | "comment:added";
+export type BoardEventName = "card:created" | "card:moved" | "card:updated" | "card:deleted" | "comment:added" | "comment:deleted";
 export type BoardEnvelope<T = any> = { id: string; event: BoardEventName; projectId: string; ts: number; payload: T };
 export type ProjectSocketHandlers = {
   onCardCreated?: (e: BoardEnvelope) => void;
   onCardMoved?: (e: BoardEnvelope) => void;
+  onCardUpdated?: (e: BoardEnvelope) => void;
+  onCardDeleted?: (e: BoardEnvelope) => void;
   onCommentAdded?: (e: BoardEnvelope) => void;
+  onCommentDeleted?: (e: BoardEnvelope) => void;
   /** Refetch the board: after a reconnect, on tab focus while offline, and every 30s while offline. */
   onResync?: () => void;
 };
@@ -57,6 +60,7 @@ export function useProjectSocket(projectId: string | null, handlers: ProjectSock
       safe(handlersRef.current[key] as any, env);
     });
     listen("card:created", "onCardCreated"); listen("card:moved", "onCardMoved"); listen("comment:added", "onCommentAdded");
+    listen("card:updated", "onCardUpdated"); listen("card:deleted", "onCardDeleted"); listen("comment:deleted", "onCommentDeleted");
     socket.on("connect", join); socket.on("disconnect", goOffline); socket.on("connect_error", goOffline);
     const onVisible = () => { if (document.visibilityState === "visible" && !socket.connected) resync(); };
     document.addEventListener("visibilitychange", onVisible);

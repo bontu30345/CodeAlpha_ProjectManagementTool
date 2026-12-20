@@ -1,7 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { commentSchema, idParam } from "@/lib/validators";
 import { handler, ok, err, requireUser, requireRole } from "@/lib/api";
-import { emit } from "@/lib/events";
+import { emit, emitToUser } from "@/lib/events";
+import { pickRecipients } from "@/lib/notifications";
 
 async function projectOf(taskId: string) {
   const t = await prisma.taskCard.findUnique({ where: { id: taskId }, select: { column: { select: { projectId: true } } } });
@@ -30,7 +31,17 @@ export const POST = handler(async (req, { params }) => {
   const projectId = await projectOf(taskId);
   await requireRole(projectId, userId, "comment:write");
   const { body } = commentSchema.parse(await req.json().catch(() => { throw err(400, "BAD_JSON", "Malformed JSON"); }));
-  const c = await prisma.taskComment.create({ data: { taskId, authorId: userId, body }, select: { id: true, body: true, createdAt: true, author: { select: { id: true, name: true } } } });
+  const { c, notifications } = await prisma.$transaction(async (tx) => {
+    const c = await tx.taskComment.create({ data: { taskId, authorId: userId, body }, select: { id: true, body: true, createdAt: true, author: { select: { id: true, name: true } } } });
+    const task = await tx.taskCard.findUnique({ where: { id: taskId }, select: { title: true, assigneeId: true } });
+    const prior = await tx.taskComment.findMany({ where: { taskId, authorId: { not: userId } }, distinct: ["authorId"], select: { authorId: true } });
+    const recipients = pickRecipients({ actorId: userId, assigneeId: task?.assigneeId, priorCommenterIds: prior.map((row) => row.authorId) });
+    const notifications = await Promise.all(recipients.map((recipientId) =>
+      tx.notification.create({ data: { userId: recipientId, actorId: userId, projectId, taskId, type: "COMMENT_ADDED", message: `${c.author.name} commented on ${task?.title ?? "a task"}` } }),
+    ));
+    return { c, notifications };
+  }, { isolationLevel: "Serializable" });
+  for (const notification of notifications) void emitToUser(notification.userId, "notification:created", notification);
   void emit(projectId, "comment:added", { taskId, comment: c });
   return ok(c, 201);
 });

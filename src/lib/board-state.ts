@@ -22,3 +22,16 @@ export function afterIdFor(col: Column, draggedId: string, dropOnTaskId: string 
   const i = sibs.findIndex((t) => t.id === dropOnTaskId);
   return i < 0 ? sibs.at(-1)?.id ?? null : sibs[i - 1]?.id ?? null;
 }
+
+export function updateTaskAssignee(columns: Column[], taskId: string, assignee: { id: string; name: string } | null): Column[] {
+  return columns.map((column) => ({ ...column, tasks: column.tasks.map((task) => task.id === taskId ? { ...task, assignee } : task) }));
+}
+
+export function applyUniqueEvents<T extends { id: string }>(existing: T[], incoming: T[]): T[] {
+  const seen = new Set(existing.map((item) => item.id));
+  return [...existing, ...incoming.filter((item) => {
+    if (seen.has(item.id)) return false;
+    seen.add(item.id);
+    return true;
+  })];
+}

@@ -5,8 +5,8 @@ import { prisma } from "./prisma";
 import { readToken } from "./auth";
 import { idParam } from "./validators";
 
-const EVENTS = new Set(["card:created", "card:moved", "comment:added"]);
-const ROOM_RE = /^project:[a-z0-9]+$/;
+const EVENTS = new Set(["card:created", "card:moved", "card:updated", "card:deleted", "comment:added", "comment:deleted", "notification:created"]);
+const ROOM_RE = /^(project:[a-z0-9]+|user:[a-z0-9]+)$/;
 const MAX_BODY = 64 * 1024;
 const MAX_ROOMS = 20;
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
@@ -43,6 +43,7 @@ export function attachSocketServer(httpServer: HttpServer) {
   });
   io.on("connection", (socket: Socket) => {
     const userId: string = socket.data.userId;
+    void socket.join(`user:${userId}`);
     socket.on("join", async (projectId: unknown, ack?: (r: { ok: boolean; code?: string }) => void) => {
       const reply = (r: { ok: boolean; code?: string }) => { if (typeof ack === "function") ack(r); };
       try {
@@ -69,7 +70,8 @@ function createStandaloneServer() {
         if (process.env.EMIT_ALLOW_REMOTE !== "1" && !LOOPBACK.has(req.socket.remoteAddress ?? "")) { res.writeHead(403).end(); return; }
         const { room, event, payload } = JSON.parse(await readBody(req)) ?? {};
         if (typeof room !== "string" || !ROOM_RE.test(room) || !EVENTS.has(event)) { res.writeHead(400).end(); return; }
-        io.to(room).emit(event, { id: randomUUID(), event, projectId: room.slice("project:".length), ts: Date.now(), payload: payload ?? {} });
+        const isProject = room.startsWith("project:");
+        io.to(room).emit(event, { id: randomUUID(), event, ...(isProject ? { projectId: room.slice("project:".length) } : {}), ts: Date.now(), payload: payload ?? {} });
         res.writeHead(204).end(); return;
       }
       if (!req.url?.startsWith("/socket.io")) res.writeHead(404).end();

@@ -1,0 +1,3 @@
+export const inputCls = "w-full rounded-md border border-[#2a3550] bg-[#0b101c] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-teal-300 focus:outline-none focus:ring-1 focus:ring-teal-300";
+export const btnCls = "rounded-md bg-teal-300 px-3 py-2 text-sm font-medium text-[#08121a] hover:bg-teal-200 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-200";
+export const ghostCls = "rounded-md border border-[#2a3550] px-3 py-2 text-sm text-slate-300 hover:bg-[#1c2540] disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-200";

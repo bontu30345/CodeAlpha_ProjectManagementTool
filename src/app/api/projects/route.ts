@@ -1,0 +1,28 @@
+import { prisma } from "@/lib/prisma";
+import { createProjectSchema } from "@/lib/validators";
+import { handler, ok, err, requireUser } from "@/lib/api";
+import { GAP } from "@/lib/ordering";
+
+export const GET = handler(async () => {
+  const userId = await requireUser();
+  const projects = await prisma.project.findMany({
+    where: { members: { some: { userId } } },
+    select: { id: true, name: true, createdAt: true, _count: { select: { members: true } } },
+    orderBy: { createdAt: "desc" }, take: 100,
+  });
+  return ok(projects);
+});
+
+export const POST = handler(async (req) => {
+  const userId = await requireUser();
+  const { name, description } = createProjectSchema.parse(await req.json().catch(() => { throw err(400, "BAD_JSON", "Malformed JSON"); }));
+  const project = await prisma.$transaction(async (tx) => {
+    const p = await tx.project.create({ data: { name, description } });
+    await tx.projectMember.create({ data: { projectId: p.id, userId, role: "OWNER" } });
+    await tx.boardColumn.createMany({
+      data: ["Backlog", "In Progress", "Review", "Done"].map((n, i) => ({ projectId: p.id, name: n, position: (i + 1) * GAP })),
+    });
+    return p;
+  });
+  return ok(project, 201);
+});

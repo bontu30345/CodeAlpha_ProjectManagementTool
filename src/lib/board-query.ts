@@ -1,0 +1,13 @@
+import { prisma } from "./prisma";
+import type { Board } from "@/types/board";
+/** Server-side initial read; null for missing project OR non-member (caller renders 404). */
+export async function loadBoard(projectId: string, userId: string): Promise<Board | null> {
+  const m = await prisma.projectMember.findUnique({ where: { projectId_userId: { projectId, userId } }, select: { role: true } });
+  if (!m) return null;
+  const p = await prisma.project.findUnique({ where: { id: projectId }, select: { id: true, name: true, columns: {
+    where: { archivedAt: null }, orderBy: { position: "asc" },
+    select: { id: true, name: true, position: true, tasks: { orderBy: { position: "asc" }, take: 200,
+      select: { id: true, columnId: true, title: true, description: true, position: true, version: true,
+        assignee: { select: { id: true, name: true } }, _count: { select: { comments: true } } } } } } } });
+  return p ? { ...p, myRole: m.role } : null;
+}

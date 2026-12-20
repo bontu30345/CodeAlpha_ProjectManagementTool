@@ -11,7 +11,7 @@ export default function TaskCard({ task, onOpen, onDragStart, onDropOn }: { task
         <span className="block break-words text-sm text-slate-100">{task.title}</span>
         {(task.assignee || (task._count?.comments ?? 0) > 0) && (
           <span className="mt-2 flex items-center justify-between text-xs text-slate-400">
-            <span>{task.assignee ? `Assigned to ${task.assignee.name}` : ""}</span>
+            {task.assignee ? <span className="flex items-center gap-1.5" title={task.assignee.name}><span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#71e5aa] text-[10px] font-bold text-[#0b1220]" aria-hidden="true">{task.assignee.name.split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase()}</span><span>{task.assignee.name}</span></span> : <span />}
             {(task._count?.comments ?? 0) > 0 && <span>{task._count!.comments} comment{task._count!.comments === 1 ? "" : "s"}</span>}
           </span>
         )}

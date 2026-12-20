@@ -11,11 +11,11 @@ import { useToast } from "./Toast";
 type Moved = { id: string; columnId: string; position: number; version: number };
 const mapTasks = (b: Board, fn: (t: Task) => Task): Board => ({ ...b, columns: b.columns.map((c) => ({ ...c, tasks: c.tasks.map(fn) })) });
 
-export default function KanbanBoard({ initial, userId }: { initial: Board; userId: string }) {
+export default function KanbanBoard({ initial, userId, initialOpenId }: { initial: Board; userId: string; initialOpenId?: string }) {
   const toast = useToast();
   const [board, setBoard] = useState(initial);
   const boardRef = useRef(board); boardRef.current = board;
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(initialOpenId ?? null);
   const [liveComment, setLiveComment] = useState<{ taskId: string; comment: Comment } | null>(null);
   const dragId = useRef<string | null>(null);
   const inflight = useRef(0);
@@ -82,7 +82,7 @@ export default function KanbanBoard({ initial, userId }: { initial: Board; userI
         ))}
       </div>
       {openTask && (
-        <TaskDetailModal key={openTask.id} task={openTask} columns={board.columns} liveComment={liveComment} onClose={() => setOpenId(null)}
+        <TaskDetailModal key={openTask.id} task={openTask} columns={board.columns} members={board.members} userId={userId} myRole={board.myRole} liveComment={liveComment} onClose={() => setOpenId(null)}
           onUpdated={(u) => setBoard((b) => mapTasks(b, (t) => (t.id === u.id ? { ...t, ...u, _count: t._count } : t)))}
           onDeleted={(id) => setBoard((b) => ({ ...b, columns: b.columns.map((c) => ({ ...c, tasks: c.tasks.filter((t) => t.id !== id) })) }))}
           onMove={(id, colId) => void move(id, colId, null)} onCommentAdded={bump} />

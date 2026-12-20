@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "@/lib/client-api";
+import AppHeader from "./AppHeader";
 
 type Member = { id: string; name: string; email: string; role: "OWNER" | "MEMBER" };
 type Project = { id: string; name: string; description: string; createdAt: string; updatedAt: string; role: "OWNER" | "MEMBER"; members: Member[] };
@@ -129,35 +130,7 @@ export default function ProjectsDashboard({ user, projects, initialDrawerId }: {
 
   return (
     <main className="min-h-screen bg-[#06090e] text-slate-200">
-      <header className="h-[64px] border-b border-[#1d2430]">
-        <div className="mx-auto flex h-full max-w-[1180px] items-center px-5">
-          <Brand />
-          <div className="mx-5 h-7 w-px bg-[#1d2430]" />
-          <Link href="/projects" className="flex items-center gap-2 text-sm font-medium text-slate-400 hover:text-slate-200">
-            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M3 6h6l2 2h10v11H3z" /></svg>
-            Projects
-          </Link>
-          <div ref={profileRef} className="relative ml-auto">
-            <button type="button" onClick={() => setProfileOpen((open) => !open)} className="flex items-center gap-2 text-sm text-slate-200">
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#202734] text-xs font-bold">{initials(user.name)}</span>
-              <span>{user.name}</span>
-              <svg viewBox="0 0 24 24" className={`h-4 w-4 text-slate-500 transition ${profileOpen ? "rotate-180" : ""}`} fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M7 10l5 5 5-5" /></svg>
-            </button>
-            {profileOpen && (
-              <div className="absolute right-0 z-20 mt-3 w-64 rounded-xl border border-[#1d2430] bg-[#0d121a] p-2 shadow-2xl">
-                <div className="px-3 pb-3 pt-2"><p className="font-bold text-white">{user.name}</p><p className="mt-1 text-sm text-slate-500">{user.email}</p></div>
-                <div className="border-t border-[#1d2430]" />
-                <Link href="/projects" className="mt-1 flex items-center gap-3 rounded-md px-3 py-2 text-sm text-slate-300 hover:bg-[#171d28]">
-                  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M3 6h6l2 2h10v11H3z" /></svg>All projects
-                </Link>
-                <button type="button" onClick={signOut} className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm text-red-400 hover:bg-[#171d28]">
-                  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M10 5H5v14h5M14 8l4 4-4 4M18 12H9" /></svg>Log out
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      </header>
+      <AppHeader user={user} breadcrumb="Projects" />
 
       <div className="mx-auto max-w-[1180px] px-5 pb-16 pt-14">
         <p className="text-xs font-bold tracking-[0.22em] text-[#71e5aa]">YOUR WORKSPACE</p>

@@ -53,7 +53,7 @@ function LoginAuthForm() {
   const [selectedDemo, setSelectedDemo] = useState<"alice" | "bob" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const demoEnabled = process.env.NODE_ENV !== "production" || process.env.NEXT_PUBLIC_ENABLE_DEMO === "true";
+  const demoEnabled = process.env.NODE_ENV !== "production";
 
   function fillDemo(person: "alice" | "bob") {
     setEmail(`${person}@demo.dev`);
@@ -99,7 +99,7 @@ function LoginAuthForm() {
           <div className="mt-6">
             <div className="flex items-center justify-between">
               <label htmlFor="password" className="text-sm font-medium text-slate-300">Password</label>
-              <span className="text-xs text-slate-500">8+ characters</span>
+              <span className="text-xs text-slate-500">10+ characters</span>
             </div>
             <div className="relative mt-2">
               <input id="password" name="password" type={showPassword ? "text" : "password"} value={password} onChange={(event) => { setPassword(event.target.value); setSelectedDemo(null); setError(null); }} autoComplete="current-password" placeholder="Enter your password" className="h-12 w-full rounded-xl border border-[#202735] bg-[#0d121a] px-4 pr-12 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition focus:border-[#71e5aa]/70 focus:ring-1 focus:ring-[#71e5aa]/50" />
@@ -163,7 +163,7 @@ function RegisterAuthForm() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [demoBusy, setDemoBusy] = useState<"alice" | "bob" | null>(null);
-  const demoEnabled = process.env.NODE_ENV !== "production" || process.env.NEXT_PUBLIC_ENABLE_DEMO === "true";
+  const demoEnabled = process.env.NODE_ENV !== "production";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -171,7 +171,7 @@ function RegisterAuthForm() {
     if (!name.trim()) return setError("Enter your full name.");
     if (!email.trim()) return setError("Enter your email address.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setError("Enter a valid email address.");
-    if (password.length < 8) return setError("Password must be at least 8 characters.");
+    if (password.length < 10) return setError("Password must be at least 10 characters.");
     setBusy(true);
     try {
       await api("/api/auth/register", { method: "POST", body: JSON.stringify({ email, password, name }) });

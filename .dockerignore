@@ -1,0 +1,27 @@
+# Dependencies
+node_modules
+
+# Next.js build files
+.next
+out
+build
+
+# Git
+.git
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# TypeScript build information
+*.tsbuildinfo
+
+# Testing and coverage
+coverage
+
+# Build outputs
+dist
+
+# Local system files
+.DS_Store

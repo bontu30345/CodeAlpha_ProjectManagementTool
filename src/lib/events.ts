@@ -1,10 +1,11 @@
 // Fire-and-forget: called AFTER the DB commit; failure is logged, never thrown.
-export type BoardEvent = "card:created" | "card:moved" | "card:updated" | "card:deleted" | "comment:added" | "comment:deleted";
+export type BoardEvent = "card:created" | "card:moved" | "card:updated" | "card:deleted" | "comment:added" | "comment:deleted" | "board:updated";
 export type SocketEvent = BoardEvent | "notification:created";
 
 async function post(url: string, room: string, event: SocketEvent, payload: Record<string, unknown>) {
   try {
-    await fetch(`${url}/emit`, { method: "POST", headers: { "content-type": "application/json" },
+    const secret = process.env.EMIT_SHARED_SECRET;
+    await fetch(`${url}/emit`, { method: "POST", headers: { "content-type": "application/json", ...(secret ? { "x-emit-secret": secret } : {}) },
       body: JSON.stringify({ room, event, payload }), signal: AbortSignal.timeout(500) });
   } catch { /* clients fall back to refetch-on-focus polling */ }
 }

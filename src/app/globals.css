@@ -1,3 +1,21 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+.notification-ring {
+  animation: notification-ring 1.1s ease-out;
+}
+
+@keyframes notification-ring {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(113, 229, 170, 0); }
+  35% { box-shadow: 0 0 0 6px rgba(113, 229, 170, 0.32); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notification-ring { animation: none; }
+  *, *::before, *::after { scroll-behavior: auto !important; }
+}
+input[type="date"],
+input[type="datetime-local"] {
+  color-scheme: dark;
+}

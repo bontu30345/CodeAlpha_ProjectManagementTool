@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
-import { err, handler, ok, requireUser } from "@/lib/api";
+import { handler, ok, requireUser } from "@/lib/api";
+import { visibleNotificationsToUser } from "@/lib/notifications";
 
 export const GET = handler(async (req) => {
   const userId = await requireUser();
@@ -14,6 +15,8 @@ export const GET = handler(async (req) => {
   });
   const hasMore = rows.length > limit;
   const items = rows.slice(0, limit);
-  const unreadCount = await prisma.notification.count({ where: { userId, readAt: null } });
-  return ok({ items, unreadCount, nextCursor: hasMore ? items[items.length - 1]?.id ?? null : null });
+  const itemsVisible = visibleNotificationsToUser(items, userId);
+  // Preserve the API's unread total for this session (including items beyond the page).
+  const unreadTotal = await prisma.notification.count({ where: { userId, actorId: { not: userId }, readAt: null } });
+  return ok({ items: itemsVisible, unreadCount: unreadTotal, nextCursor: hasMore ? items[items.length - 1]?.id ?? null : null });
 });

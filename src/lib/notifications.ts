@@ -9,3 +9,10 @@ export function pickRecipients(input: {
   ids.delete(input.actorId);
   return [...ids];
 }
+
+export function visibleNotificationsToUser<T extends { userId: string; actorId?: string | null }>(
+  rows: T[],
+  userId: string,
+) {
+  return rows.filter((row) => row.userId === userId && row.actorId !== userId);
+}

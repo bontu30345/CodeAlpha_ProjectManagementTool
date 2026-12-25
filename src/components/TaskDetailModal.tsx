@@ -5,23 +5,29 @@ import type { Column, Comment, Task } from "@/types/board";
 import { useToast } from "./Toast";
 import { btnCls, ghostCls, inputCls } from "./ui";
 import { relativeTime } from "@/lib/relative-time";
+import { X } from "lucide-react";
 type Page = { items: Comment[]; nextCursor: string | null };
 type Props = { task: Task; columns: Column[]; members?: { id: string; name: string; role: "OWNER" | "MEMBER" }[]; userId: string; myRole: "OWNER" | "MEMBER"; liveComment: { taskId: string; comment: Comment } | null; onClose: () => void;
-  onUpdated: (t: Task) => void; onDeleted: (id: string) => void; onMove: (taskId: string, columnId: string) => void; onCommentAdded: (taskId: string) => void };
+  onUpdated: (t: Task) => void; onDeleted: (id: string) => void; onMove: (taskId: string, columnId: string) => Promise<boolean>; onCommentAdded: (taskId: string) => void };
 export default function TaskDetailModal({ task, columns, members = [], userId, myRole, liveComment, onClose, onUpdated, onDeleted, onMove, onCommentAdded }: Props) {
   const toast = useToast();
   const [title, setTitle] = useState(task.title);
   const [desc, setDesc] = useState(task.description);
   const [assigneeId, setAssigneeId] = useState(task.assignee?.id ?? "");
+  const [dueDate, setDueDate] = useState(task.dueDate ? new Date(task.dueDate).toISOString().slice(0, 10) : "");
+  const [completed, setCompleted] = useState(Boolean(task.completedAt));
   const [comments, setComments] = useState<Comment[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
+  const [columnId, setColumnId] = useState(task.columnId);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
-  const fail = (e: unknown) => toast({ message: e instanceof Error ? e.message : "Something went wrong" });
+  const fail = (e: unknown) => toast({ message: e instanceof Error ? e.message : "Something went wrong", type: "error" });
 
   useEffect(() => { titleRef.current?.focus(); const k = (e: KeyboardEvent) => e.key === "Escape" && onClose(); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
+  useEffect(() => setColumnId(task.columnId), [task.columnId]);
   useEffect(() => {
     let live = true; setLoading(true);
     api<Page>(`/api/tasks/${task.id}/comments?limit=20`).then((r) => { if (live) { setComments(r.items); setCursor(r.nextCursor); } }).catch(fail).finally(() => live && setLoading(false));
@@ -34,18 +40,47 @@ export default function TaskDetailModal({ task, columns, members = [], userId, m
 
   async function save(e: FormEvent) {
     e.preventDefault();
-    if (!title.trim()) return toast({ message: "Title can't be empty." });
+    if (busy) return;
+    if (!title.trim()) return toast({ message: "Title can't be empty.", type: "error" });
     setBusy(true);
     try {
-      const r = await api<Partial<Task>>(`/api/tasks/${task.id}`, { method: "PATCH", body: JSON.stringify({ title: title.trim(), description: desc, assigneeId: assigneeId || null }) });
-      onUpdated({ ...task, ...r, assignee: r.assignee ?? (assigneeId ? members.find((m) => m.id === assigneeId) ?? null : null) });
+      const r = await api<Partial<Task>>(`/api/tasks/${task.id}`, { method: "PATCH", body: JSON.stringify({ title: title.trim(), description: desc, dueDate: dueDate ? new Date(`${dueDate}T23:59:59.000Z`).toISOString() : null, completed }) });
+      onUpdated({ ...task, ...r });
+      toast({ message: "Changes saved.", type: "success" });
     }
     catch (err) { fail(err); }
-    setBusy(false);
+    finally { setBusy(false); }
+  }
+  async function changeAssignee(nextId: string) {
+    const previousId = assigneeId;
+    const previousAssignee = task.assignee;
+    const nextAssignee = nextId ? members.find((member) => member.id === nextId) ?? null : null;
+    setAssigneeId(nextId);
+    onUpdated({ ...task, assignee: nextAssignee });
+    try {
+      await api(`/api/tasks/${task.id}`, { method: "PATCH", body: JSON.stringify({ assigneeId: nextId || null }) });
+    } catch (err) {
+      setAssigneeId(previousId);
+      onUpdated({ ...task, assignee: previousAssignee });
+      fail(err);
+    }
   }
   async function remove() {
-    if (!window.confirm("Delete this card and its comments?")) return;
     try { await api(`/api/tasks/${task.id}`, { method: "DELETE" }); onDeleted(task.id); onClose(); } catch (err) { fail(err); }
+  }
+  async function changeColumn(nextId: string) {
+    const previousId = columnId;
+    setColumnId(nextId);
+    const moved = await onMove(task.id, nextId);
+    if (!moved) { setColumnId(previousId); return; }
+    const targetDone = columns.find((column) => column.id === nextId)?.name.trim().toLowerCase() === "done";
+    if (targetDone !== completed) {
+      setCompleted(targetDone);
+      try {
+        await api(`/api/tasks/${task.id}`, { method: "PATCH", body: JSON.stringify({ completed: targetDone }) });
+        onUpdated({ ...task, completedAt: targetDone ? new Date().toISOString() : null });
+      } catch (err) { setCompleted(!targetDone); fail(err); }
+    }
   }
   async function addComment(e: FormEvent) {
     e.preventDefault();
@@ -71,24 +106,29 @@ export default function TaskDetailModal({ task, columns, members = [], userId, m
   }
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label="Card details" className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-xl border border-[#2a3550] bg-[#161d2e] p-5 sm:rounded-xl">
-        <form onSubmit={save} className="space-y-3">
+      <div role="dialog" aria-modal="true" aria-label="Card details" className="flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-t-xl border border-[#2a3550] bg-[#161d2e] sm:rounded-xl">
+        <div className="flex items-center justify-between border-b border-[#2a3550] px-5 py-3">
+          <h2 className="text-sm font-semibold text-slate-200">Card details</h2>
+          <button type="button" onClick={onClose} aria-label="Close card" className="flex h-11 w-11 items-center justify-center text-slate-400 hover:text-white"><X size={20} /></button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-5">
+        <form id="task-save" onSubmit={save} className="space-y-3">
           <input ref={titleRef} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} aria-label="Title" className={`${inputCls} text-base font-medium`} />
           <textarea value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={5000} rows={4} placeholder="Add a description" aria-label="Description" className={inputCls} />
+          {task.createdAt && <p className="text-xs text-slate-400" title={new Date(task.createdAt).toLocaleString()}>Created {relativeTime(task.createdAt)}</p>}
+          <div className="flex gap-3">
+            <label className="flex-1 text-sm text-slate-300">Due date<input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={`${inputCls} mt-1`} /></label>
+            <label className="flex items-center gap-2 pt-6 text-sm text-slate-300"><input type="checkbox" checked={completed} onChange={(e) => setCompleted(e.target.checked)} />Done</label>
+          </div>
           <label className="block text-sm text-slate-300" htmlFor="assignee">Assignee
-            <select id="assignee" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className={`${inputCls} mt-1`}>
+            <select id="assignee" value={assigneeId} onChange={(e) => void changeAssignee(e.target.value)} className={`${inputCls} mt-1`}>
               <option value="">Unassigned</option>
               {members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
             </select>
           </label>
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="text-sm text-slate-400" htmlFor="col">Column</label>
-            <select id="col" value={task.columnId} onChange={(e) => onMove(task.id, e.target.value)} className={`${inputCls} w-auto`}>{columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-            <span className="flex-1" />
-            <button type="button" onClick={remove} className={`${ghostCls} text-rose-300`}>Delete card</button>
-            <button type="button" onClick={onClose} className={ghostCls}>Close</button>
-            <button disabled={busy} className={btnCls}>Save changes</button>
-          </div>
+          <label className="block text-sm text-slate-300" htmlFor="col">Column
+            <select id="col" value={columnId} onChange={(e) => void changeColumn(e.target.value)} className={`${inputCls} mt-1 text-slate-300`}>{columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+          </label>
         </form>
         <h3 className="mb-2 mt-6 text-sm font-medium text-slate-200">Comments</h3>
         <form onSubmit={addComment} className="mb-4 flex gap-2">
@@ -107,6 +147,18 @@ export default function TaskDetailModal({ task, columns, members = [], userId, m
           </ul>
         )}
         {cursor && <button onClick={more} className={`${ghostCls} mt-3`}>Load older comments</button>}
+        </div>
+        <footer className="flex shrink-0 items-center gap-2 border-t border-[#2a3550] bg-[#161d2e] px-5 py-3">
+          {confirmDelete ? (
+            <div className="mr-auto flex items-center gap-2">
+              <span className="text-xs text-rose-300">Delete this card and comments?</span>
+              <button type="button" onClick={() => void remove()} className="text-sm text-rose-300">Confirm</button>
+              <button type="button" onClick={() => setConfirmDelete(false)} className="text-sm text-slate-400">Cancel</button>
+            </div>
+          ) : <button type="button" onClick={() => setConfirmDelete(true)} className="mr-auto text-sm text-rose-300">Delete card</button>}
+          <button type="button" onClick={onClose} className={ghostCls}>Close</button>
+          <button type="submit" form="task-save" disabled={busy} className={btnCls}>{busy ? "Saving..." : "Save changes"}</button>
+        </footer>
       </div>
     </div>
   );

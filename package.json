@@ -2,14 +2,16 @@
   "name": "codealpha-project-management-tool",
   "version": "0.1.0",
   "private": true,
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "prisma generate && next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "socket": "tsx src/lib/socket-server.ts",
+    "socket": "tsx --env-file=.env src/lib/socket-server.ts",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate dev",
@@ -18,14 +20,30 @@
     "seed": "tsx prisma/seed.ts",
     "postinstall": "prisma generate"
   },
-  "prisma": { "seed": "tsx prisma/seed.ts" },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  },
   "dependencies": {
-    "@prisma/client": "^6.0.0", "next": "^15.0.0", "react": "^19.0.0", "react-dom": "^19.0.0",
-    "socket.io": "^4.8.0", "socket.io-client": "^4.8.0", "zod": "^3.23.8"
+    "@prisma/client": "^6.0.0",
+    "lucide-react": "^1.94.0",
+    "next": "^15.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "resend": "^6.51.0",
+    "socket.io": "^4.8.0",
+    "socket.io-client": "^4.8.0",
+    "zod": "^3.23.8"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0", "@types/react": "^19.0.0", "@types/react-dom": "^19.0.0",
-    "autoprefixer": "^10.4.20", "postcss": "^8.4.47", "prisma": "^6.0.0", "tailwindcss": "^3.4.14",
-    "tsx": "^4.19.0", "typescript": "^5.6.0", "vitest": "^2.1.0"
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.47",
+    "prisma": "^6.0.0",
+    "tailwindcss": "^3.4.14",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
   }
 }

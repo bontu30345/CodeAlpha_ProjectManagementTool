@@ -33,28 +33,46 @@ export default function KanbanBoard({ initial, userId, initialOpenId }: { initia
     onCardCreated: (e) => e.payload.by !== userId && scheduleRefresh(),
     onCardMoved: (e) => e.payload.by !== userId && scheduleRefresh(),
     onCommentAdded: (e) => { const c = e.payload.comment as Comment | undefined; if (c && c.author.id !== userId) { bump(e.payload.taskId); setLiveComment({ taskId: e.payload.taskId, comment: c }); } },
+    onCardUpdated: scheduleRefresh,
+    onBoardUpdated: scheduleRefresh,
     onResync: scheduleRefresh,
   });
+
+  async function renameColumn(columnId: string, name: string) {
+    try { await api(`/api/columns/${columnId}`, { method: "PATCH", body: JSON.stringify({ name }) }); await refresh(); }
+    catch (e) { toast({ message: e instanceof Error ? e.message : "Couldn't rename list" }); }
+  }
+  async function archiveColumn(columnId: string) {
+    try { await api(`/api/columns/${columnId}`, { method: "DELETE" }); await refresh(); }
+    catch (e) { toast({ message: e instanceof Error ? e.message : "Couldn't archive list" }); }
+  }
+  async function addList(name: string) {
+    try { await api(`/api/projects/${initial.id}/columns`, { method: "POST", body: JSON.stringify({ name }) }); await refresh(); }
+    catch (e) { toast({ message: e instanceof Error ? e.message : "Couldn't add list" }); }
+  }
 
   async function move(taskId: string, toColumnId: string, dropOnTaskId: string | null) {
     const prev = boardRef.current;
     const task = prev.columns.flatMap((c) => c.tasks).find((t) => t.id === taskId);
     const target = prev.columns.find((c) => c.id === toColumnId);
-    if (!task || !target) return;
+    if (!task || !target) return false;
     const afterTaskId = afterIdFor(target, taskId, dropOnTaskId);
     const next = moveLocal(prev.columns, taskId, toColumnId, afterTaskId);
-    if (!next) return;
+    if (!next) return false;
     setBoard({ ...prev, columns: next }); // optimistic
     inflight.current++;
+    let success = false;
     try {
       const r = await api<Moved>(`/api/tasks/${taskId}/move`, { method: "PATCH", body: JSON.stringify({ columnId: toColumnId, afterTaskId, expectedVersion: task.version }) });
       setBoard((b) => mapTasks(b, (t) => (t.id === r.id ? { ...t, columnId: r.columnId, position: r.position, version: r.version } : t)));
+      success = true;
     } catch (e) {
       setBoard(prev); // rollback
-      if (e instanceof ApiClientError && e.status === 409) { inflight.current--; toast({ message: `${e.message} Your change was undone.`, actionLabel: "Refresh board", onAction: refresh }); return; }
+      if (e instanceof ApiClientError && e.status === 409) { inflight.current--; toast({ message: `${e.message} Your change was undone.`, actionLabel: "Refresh board", onAction: refresh }); return false; }
       toast({ message: e instanceof Error ? `Couldn't move the card. ${e.message}` : "Couldn't move the card." });
     }
     inflight.current = Math.max(0, inflight.current - 1);
+    return success;
   }
 
   async function create(columnId: string, title: string) {
@@ -69,24 +87,57 @@ export default function KanbanBoard({ initial, userId, initialOpenId }: { initia
     }
   }
 
+  async function duplicateTask(task: Task) {
+    try {
+      const copy = await api<Task>("/api/tasks", { method: "POST", body: JSON.stringify({ columnId: task.columnId, title: `${task.title} (copy)`.slice(0, 200), description: task.description, assigneeId: task.assignee?.id ?? null }) });
+      if (task.dueDate) {
+        const updated = await api<Partial<Task>>(`/api/tasks/${copy.id}`, { method: "PATCH", body: JSON.stringify({ dueDate: task.dueDate }) });
+        Object.assign(copy, updated);
+      }
+      setBoard((b) => ({ ...b, columns: b.columns.map((c) => (c.id === copy.columnId ? { ...c, tasks: [...c.tasks, { ...copy, _count: { comments: 0 } }] } : c)) }));
+      toast({ message: "Card duplicated" });
+    } catch (e) { toast({ message: e instanceof Error ? e.message : "Couldn't duplicate card" }); }
+  }
+
+  async function deleteTask(taskId: string) {
+    if (!window.confirm("Delete this card and its comments?")) return;
+    try {
+      await api(`/api/tasks/${taskId}`, { method: "DELETE" });
+      setBoard((b) => ({ ...b, columns: b.columns.map((column) => ({ ...column, tasks: column.tasks.filter((task) => task.id !== taskId) })) }));
+    } catch (e) { toast({ message: e instanceof Error ? e.message : "Couldn't delete card" }); }
+  }
+
   const openTask = openId ? board.columns.flatMap((c) => c.tasks).find((t) => t.id === openId) : undefined;
   return (
-    <>
-      <p className="mb-3 text-xs text-slate-500" aria-live="polite">
-        {status === "live" ? "Live: teammates' changes appear automatically." : status === "connecting" ? "Connecting to live updates…" : "Live updates are off. The board re-syncs every 30 seconds."}
+    <div className="flex min-h-0 flex-1 flex-col">
+      <p className="mb-3 text-xs text-slate-400" aria-live="polite">
+        {status === "live" ? "Live" : status === "connecting" ? "Connecting" : "Live updates are off"}
       </p>
-      <div className="grid flex-1 auto-cols-[85%] grid-flow-col items-start gap-4 overflow-x-auto pb-4 sm:auto-cols-[300px]">
+      <div className="flex min-h-0 flex-1 items-start snap-x snap-mandatory gap-4 overflow-x-auto pb-4">
         {board.columns.map((c) => (
-          <BoardColumn key={c.id} column={c} onOpen={setOpenId} onDragStart={(id) => (dragId.current = id)} onCreate={create}
+          <div key={c.id} className="w-[85vw] shrink-0 snap-start sm:w-[300px]">
+          <BoardColumn column={c} onOpen={setOpenId} onDeleteTask={deleteTask} onDuplicateTask={duplicateTask} openTaskId={openId} onDragStart={(id) => (dragId.current = id)} onCreate={create} onRename={renameColumn} onArchive={archiveColumn}
             onDropTask={(colId, onTask) => { const id = dragId.current; dragId.current = null; if (id && id !== onTask) void move(id, colId, onTask); }} />
+          </div>
         ))}
+        <AddList onAdd={addList} />
       </div>
       {openTask && (
         <TaskDetailModal key={openTask.id} task={openTask} columns={board.columns} members={board.members} userId={userId} myRole={board.myRole} liveComment={liveComment} onClose={() => setOpenId(null)}
           onUpdated={(u) => setBoard((b) => mapTasks(b, (t) => (t.id === u.id ? { ...t, ...u, _count: t._count } : t)))}
           onDeleted={(id) => setBoard((b) => ({ ...b, columns: b.columns.map((c) => ({ ...c, tasks: c.tasks.filter((t) => t.id !== id) })) }))}
-          onMove={(id, colId) => void move(id, colId, null)} onCommentAdded={bump} />
+          onMove={(id, colId) => move(id, colId, null)} onCommentAdded={bump} />
       )}
-    </>
+    </div>
   );
+}
+
+function AddList({ onAdd }: { onAdd: (name: string) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  if (!open) return <button onClick={() => setOpen(true)} className="h-12 w-[85vw] shrink-0 snap-start rounded-xl bg-[#1b2337] px-4 text-left text-sm text-slate-300 sm:w-[300px]">+ Add another list</button>;
+  return <form onSubmit={(e) => { e.preventDefault(); if (name.trim()) void onAdd(name.trim()).then(() => { setName(""); setOpen(false); }); }} className="w-[85vw] shrink-0 rounded-xl bg-[#1b2337] p-3 sm:w-[300px]">
+    <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }} className="h-11 w-full rounded-md bg-[#0d121a] px-3 text-base text-white" placeholder="List name" />
+    <div className="mt-2 flex gap-2"><button className="rounded-md bg-[#71e5aa] px-3 py-2 text-sm font-bold text-[#071019]">Add list</button><button type="button" onClick={() => setOpen(false)} className="text-sm text-slate-400">Cancel</button></div>
+  </form>;
 }

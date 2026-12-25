@@ -2,7 +2,8 @@ import { prisma } from "@/lib/prisma";
 import { handler, ok, err, requireUser, requireRole } from "@/lib/api";
 import { updateTaskSchema } from "@/lib/validators-resources";
 import { parseId, readJson, isPrismaCode, TASK_SELECT } from "@/lib/route-helpers";
-import { emit, emitToUser } from "@/lib/events";
+import { emit } from "@/lib/events";
+import { sendTaskNotification } from "@/lib/task-notifications";
 
 async function projectIdOf(taskId: string): Promise<string> {
   const t = await prisma.taskCard.findUnique({ where: { id: taskId }, select: { column: { select: { projectId: true } } } });
@@ -17,21 +18,47 @@ export const PATCH = handler(async (req, { params }) => {
   const projectId = await projectIdOf(taskId);
   await requireRole(projectId, userId, "task:write");
   try {
-    const task = await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       if (body.assigneeId) {
         const m = await tx.projectMember.findUnique({ where: { projectId_userId: { projectId, userId: body.assigneeId } }, select: { id: true } });
         if (!m) throw err(422, "ASSIGNEE_NOT_MEMBER", "Assignee must be a member of this project");
       }
-      const existing = await tx.taskCard.findUnique({ where: { id: taskId }, select: { assigneeId: true, title: true } });
-      const task = await tx.taskCard.update({ where: { id: taskId }, data: { title: body.title, description: body.description, assigneeId: body.assigneeId }, select: TASK_SELECT });
-      if (body.assigneeId !== undefined && body.assigneeId !== existing?.assigneeId && body.assigneeId && body.assigneeId !== userId) {
-        const notification = await tx.notification.create({
-          data: { userId: body.assigneeId, actorId: userId, projectId, taskId, type: "TASK_ASSIGNED", message: `You were assigned to ${task.title}` },
-        });
-        void emitToUser(body.assigneeId, "notification:created", notification);
-      }
-      return task;
+      const existing = await tx.taskCard.findUnique({ where: { id: taskId }, select: { assigneeId: true, title: true, dueDate: true } });
+      const task = await tx.taskCard.update({
+        where: { id: taskId },
+        data: {
+          title: body.title,
+          description: body.description,
+          assigneeId: body.assigneeId,
+          dueDate: body.dueDate === undefined ? undefined : body.dueDate ? new Date(body.dueDate) : null,
+          completedAt: body.completed === undefined ? undefined : body.completed ? new Date() : null,
+        },
+        select: TASK_SELECT,
+      });
+      const nextDue = body.dueDate === undefined ? existing?.dueDate?.toISOString() ?? null : body.dueDate ? new Date(body.dueDate).toISOString() : null;
+      const previousDue = existing?.dueDate?.toISOString() ?? null;
+      return { task, previousAssigneeId: existing?.assigneeId ?? null, dueChanged: body.dueDate !== undefined && nextDue !== previousDue };
     });
+    const { task, previousAssigneeId, dueChanged } = result;
+    const assigneeChanged = body.assigneeId !== undefined && body.assigneeId !== previousAssigneeId;
+    const recipientId = body.assigneeId !== undefined ? body.assigneeId : task.assignee?.id ?? null;
+    if (assigneeChanged && recipientId && recipientId !== userId) {
+      const reassigned = Boolean(previousAssigneeId);
+      await sendTaskNotification({
+        recipientId, actorId: userId, projectId, taskId, type: reassigned ? "TASK_REASSIGNED" : "TASK_ASSIGNED",
+        message: reassigned ? `You were reassigned to ${task.title}` : `You were assigned to ${task.title}`,
+        fingerprint: `assignment:${taskId}:${previousAssigneeId ?? "none"}:${recipientId}`,
+        emailSubject: reassigned ? `Task reassigned: ${task.title}` : `New task assigned: ${task.title}`,
+      });
+    }
+    if (dueChanged && recipientId && recipientId !== userId) {
+      await sendTaskNotification({
+        recipientId, actorId: userId, projectId, taskId, type: "TASK_DUE_CHANGED",
+        message: `The due date changed for ${task.title}`,
+        fingerprint: `due:${taskId}:${body.dueDate ?? "none"}`,
+        emailSubject: `Due date updated: ${task.title}`,
+      });
+    }
     void emit(projectId, "card:updated", { taskId, task });
     return ok(task);
   } catch (e) {

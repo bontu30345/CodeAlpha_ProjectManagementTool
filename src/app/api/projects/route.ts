@@ -2,6 +2,8 @@ import { prisma } from "@/lib/prisma";
 import { createProjectSchema } from "@/lib/validators";
 import { handler, ok, err, requireUser } from "@/lib/api";
 import { GAP } from "@/lib/ordering";
+import { slugify } from "@/lib/slug";
+import { DEFAULT_PROJECT_COLUMNS } from "@/lib/project-defaults";
 
 export const GET = handler(async () => {
   const userId = await requireUser();
@@ -17,10 +19,14 @@ export const POST = handler(async (req) => {
   const userId = await requireUser();
   const { name, description } = createProjectSchema.parse(await req.json().catch(() => { throw err(400, "BAD_JSON", "Malformed JSON"); }));
   const project = await prisma.$transaction(async (tx) => {
-    const p = await tx.project.create({ data: { name, description } });
+    const base = slugify(name);
+    let slug = base;
+    let suffix = 2;
+    while (await tx.project.findUnique({ where: { slug } })) slug = `${base}-${suffix++}`;
+    const p = await tx.project.create({ data: { name, description, slug } });
     await tx.projectMember.create({ data: { projectId: p.id, userId, role: "OWNER" } });
     await tx.boardColumn.createMany({
-      data: ["Backlog", "In Progress", "Review", "Done"].map((n, i) => ({ projectId: p.id, name: n, position: (i + 1) * GAP })),
+      data: DEFAULT_PROJECT_COLUMNS.map((n, i) => ({ projectId: p.id, name: n, position: (i + 1) * GAP })),
     });
     return p;
   });

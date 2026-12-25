@@ -8,10 +8,13 @@ Trello-style collaborative boards: Next.js (App Router), Prisma, PostgreSQL, Soc
    Socket health: `curl http://localhost:4001/health`
 4. `npm test`
 
-Environment: `SOCKET_PORT`, `SOCKET_INTERNAL_URL`, `NEXT_PUBLIC_SOCKET_URL`, `APP_ORIGIN`, `EMIT_ALLOW_REMOTE`.
+Production: run `npx prisma migrate deploy` before starting web. Deploy the web and socket services separately with the same `SESSION_SECRET`, set `NEXT_PUBLIC_SOCKET_URL` to the public socket origin and `APP_ORIGIN` to the web origin. If `EMIT_ALLOW_REMOTE=1`, set matching `EMIT_SHARED_SECRET` on web and socket and protect `/emit` with the `x-emit-secret` header.
+Environment: `SOCKET_PORT`, `SOCKET_INTERNAL_URL`, `NEXT_PUBLIC_SOCKET_URL`, `APP_ORIGIN`, `EMIT_ALLOW_REMOTE`, `EMIT_SHARED_SECRET`.
+For task-assignment email notifications, set `RESEND_API_KEY` and optionally `RESEND_FROM_EMAIL` (for example a verified domain sender). Email delivery is best-effort: notification creation remains successful if Resend is unavailable or not configured.
+Docker compose example: `SESSION_SECRET=... EMIT_SHARED_SECRET=... NEXT_PUBLIC_SOCKET_URL=http://localhost:4001 APP_ORIGIN=http://localhost:3000 docker compose up --build`; run migrations in the web container before start.
 
 ## Schema
-User, Project, ProjectMember(OWNER|MEMBER), BoardColumn, TaskCard, TaskComment, Notification. Notification types: TASK_ASSIGNED, COMMENT_ADDED, CARD_MOVED, ADDED_TO_PROJECT.
+User, Project, ProjectMember(OWNER|MEMBER), BoardColumn, TaskCard, TaskComment, Notification. Notification types include assignment/reassignment, due-date changes, mentions, comments, moves, and project additions.
 
 ## API
 `POST /api/auth/{register,login,logout}`, `GET|POST /api/projects`, `PATCH /api/tasks/:id/move`, `GET|POST /api/tasks/:id/comments`.

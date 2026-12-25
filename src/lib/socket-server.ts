@@ -5,7 +5,7 @@ import { prisma } from "./prisma";
 import { readToken } from "./auth";
 import { idParam } from "./validators";
 
-const EVENTS = new Set(["card:created", "card:moved", "card:updated", "card:deleted", "comment:added", "comment:deleted", "notification:created"]);
+const EVENTS = new Set(["card:created", "card:moved", "card:updated", "card:deleted", "comment:added", "comment:deleted", "board:updated", "notification:created"]);
 const ROOM_RE = /^(project:[a-z0-9]+|user:[a-z0-9]+)$/;
 const MAX_BODY = 64 * 1024;
 const MAX_ROOMS = 20;
@@ -68,6 +68,10 @@ function createStandaloneServer() {
       if (req.method === "GET" && req.url === "/health") { res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}'); return; }
       if (req.method === "POST" && req.url === "/emit") { // contract used by src/lib/events.ts
         if (process.env.EMIT_ALLOW_REMOTE !== "1" && !LOOPBACK.has(req.socket.remoteAddress ?? "")) { res.writeHead(403).end(); return; }
+        if (process.env.EMIT_ALLOW_REMOTE === "1") {
+          const secret = process.env.EMIT_SHARED_SECRET;
+          if (!secret || req.headers["x-emit-secret"] !== secret) { res.writeHead(403).end(); return; }
+        }
         const { room, event, payload } = JSON.parse(await readBody(req)) ?? {};
         if (typeof room !== "string" || !ROOM_RE.test(room) || !EVENTS.has(event)) { res.writeHead(400).end(); return; }
         const isProject = room.startsWith("project:");

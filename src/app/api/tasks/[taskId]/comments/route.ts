@@ -3,6 +3,7 @@ import { commentSchema, idParam } from "@/lib/validators";
 import { handler, ok, err, requireUser, requireRole } from "@/lib/api";
 import { emit, emitToUser } from "@/lib/events";
 import { pickRecipients } from "@/lib/notifications";
+import { mentionedMemberIds, sendTaskNotification } from "@/lib/task-notifications";
 
 async function projectOf(taskId: string) {
   const t = await prisma.taskCard.findUnique({ where: { id: taskId }, select: { column: { select: { projectId: true } } } });
@@ -31,17 +32,27 @@ export const POST = handler(async (req, { params }) => {
   const projectId = await projectOf(taskId);
   await requireRole(projectId, userId, "comment:write");
   const { body } = commentSchema.parse(await req.json().catch(() => { throw err(400, "BAD_JSON", "Malformed JSON"); }));
-  const { c, notifications } = await prisma.$transaction(async (tx) => {
+  const { c, notifications, mentionIds, taskTitle } = await prisma.$transaction(async (tx) => {
     const c = await tx.taskComment.create({ data: { taskId, authorId: userId, body }, select: { id: true, body: true, createdAt: true, author: { select: { id: true, name: true } } } });
     const task = await tx.taskCard.findUnique({ where: { id: taskId }, select: { title: true, assigneeId: true } });
     const prior = await tx.taskComment.findMany({ where: { taskId, authorId: { not: userId } }, distinct: ["authorId"], select: { authorId: true } });
-    const recipients = pickRecipients({ actorId: userId, assigneeId: task?.assigneeId, priorCommenterIds: prior.map((row) => row.authorId) });
+    const members = await tx.projectMember.findMany({ where: { projectId }, select: { userId: true, user: { select: { id: true, name: true, email: true } } } });
+    const mentionIds = mentionedMemberIds(body, members.map((member) => ({ id: member.user.id, name: member.user.name, email: member.user.email })).filter((member) => member.id !== userId));
+    const recipients = pickRecipients({ actorId: userId, assigneeId: task?.assigneeId, priorCommenterIds: prior.map((row) => row.authorId) }).filter((recipientId) => !mentionIds.includes(recipientId));
     const notifications = await Promise.all(recipients.map((recipientId) =>
       tx.notification.create({ data: { userId: recipientId, actorId: userId, projectId, taskId, type: "COMMENT_ADDED", message: `${c.author.name} commented on ${task?.title ?? "a task"}` } }),
     ));
-    return { c, notifications };
+    return { c, notifications, mentionIds, taskTitle: task?.title ?? "a task" };
   }, { isolationLevel: "Serializable" });
   for (const notification of notifications) void emitToUser(notification.userId, "notification:created", notification);
+  for (const recipientId of mentionIds) {
+    await sendTaskNotification({
+      recipientId, actorId: userId, projectId, taskId, type: "TASK_MENTIONED",
+      message: `${c.author.name} mentioned you in a comment`,
+      fingerprint: `mention:${taskId}:${c.id}:${recipientId}`,
+      emailSubject: `${c.author.name} mentioned you in ${taskTitle}`,
+    });
+  }
   void emit(projectId, "comment:added", { taskId, comment: c });
   return ok(c, 201);
 });

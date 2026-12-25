@@ -10,6 +10,6 @@ export async function readJson(req: Request): Promise<unknown> {
 }
 export const isPrismaCode = (e: unknown, code: string) => (e as any)?.code === code;
 export const TASK_SELECT = {
-  id: true, columnId: true, title: true, description: true, position: true, version: true, createdAt: true,
+  id: true, columnId: true, title: true, description: true, position: true, version: true, createdAt: true, dueDate: true, completedAt: true,
   assignee: { select: { id: true, name: true } },
 } as const;

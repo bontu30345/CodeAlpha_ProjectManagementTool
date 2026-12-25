@@ -7,7 +7,20 @@ export async function loadBoard(projectId: string, userId: string): Promise<Boar
   const p = await prisma.project.findUnique({ where: { id: projectId }, select: { id: true, name: true, description: true, members: { orderBy: { id: "asc" }, select: { role: true, user: { select: { id: true, name: true } } } }, columns: {
     where: { archivedAt: null }, orderBy: { position: "asc" },
     select: { id: true, name: true, position: true, tasks: { orderBy: { position: "asc" }, take: 200,
-      select: { id: true, columnId: true, title: true, description: true, position: true, version: true,
+      select: { id: true, columnId: true, title: true, description: true, position: true, version: true, createdAt: true, dueDate: true, completedAt: true,
         assignee: { select: { id: true, name: true } }, _count: { select: { comments: true } } } } } } } });
-  return p ? { ...p, members: p.members.map((member) => ({ id: member.user.id, name: member.user.name, role: member.role })), myRole: m.role } : null;
+  return p ? {
+    ...p,
+    columns: p.columns.map((column) => ({
+      ...column,
+      tasks: column.tasks.map((task) => ({
+        ...task,
+        createdAt: task.createdAt.toISOString(),
+        dueDate: task.dueDate?.toISOString() ?? null,
+        completedAt: task.completedAt?.toISOString() ?? null,
+      })),
+    })),
+    members: p.members.map((member) => ({ id: member.user.id, name: member.user.name, role: member.role })),
+    myRole: m.role,
+  } : null;
 }

@@ -8,11 +8,11 @@ async function main() {
   const alice = await prisma.user.upsert({ where: { email: "alice@demo.dev" }, update: { passwordHash: pw }, create: { email: "alice@demo.dev", name: "Alice Demo", passwordHash: pw } });
   const bob = await prisma.user.upsert({ where: { email: "bob@demo.dev" }, update: { passwordHash: pw }, create: { email: "bob@demo.dev", name: "Bob Demo", passwordHash: pw } });
 
-  const existing = await prisma.project.findFirst({ where: { name: "Demo Launch" }, select: { id: true } });
-  if (existing) await prisma.project.delete({ where: { id: existing.id } });
+  await prisma.project.deleteMany({ where: { slug: "demo-launch" } });
   const project = await prisma.project.create({
     data: {
       name: "Demo Launch",
+      slug: "demo-launch",
       description: "A seed project for trying the collaborative board.",
       members: {
         create: [
@@ -26,12 +26,12 @@ async function main() {
     prisma.boardColumn.create({ data: { projectId: project.id, name, position: (index + 1) * 1024 } }),
   ));
   const cards = await Promise.all([
-    prisma.taskCard.create({ data: { columnId: columns[0].id, title: "Write landing copy", position: 1024, assigneeId: bob.id } }),
-    prisma.taskCard.create({ data: { columnId: columns[0].id, title: "Set up CI", position: 2048, assigneeId: alice.id } }),
-    prisma.taskCard.create({ data: { columnId: columns[1].id, title: "Build Kanban board", position: 1024, assigneeId: alice.id } }),
-    prisma.taskCard.create({ data: { columnId: columns[1].id, title: "Add project members", position: 2048, assigneeId: bob.id } }),
-    prisma.taskCard.create({ data: { columnId: columns[2].id, title: "Review notifications", position: 1024, assigneeId: bob.id } }),
-    prisma.taskCard.create({ data: { columnId: columns[3].id, title: "Publish demo", position: 1024, assigneeId: alice.id } }),
+    prisma.taskCard.create({ data: { columnId: columns[0].id, title: "Write landing copy", position: 1024, assigneeId: bob.id, dueDate: new Date("2026-12-28") } }),
+    prisma.taskCard.create({ data: { columnId: columns[0].id, title: "Set up CI", position: 2048, assigneeId: alice.id, dueDate: new Date("2026-12-30") } }),
+    prisma.taskCard.create({ data: { columnId: columns[1].id, title: "Build Kanban board", position: 1024, assigneeId: alice.id, dueDate: new Date("2027-01-02") } }),
+    prisma.taskCard.create({ data: { columnId: columns[1].id, title: "Add project members", position: 2048, assigneeId: bob.id, dueDate: new Date("2027-01-04") } }),
+    prisma.taskCard.create({ data: { columnId: columns[2].id, title: "Review notifications", position: 1024, assigneeId: bob.id, dueDate: new Date("2027-01-06") } }),
+    prisma.taskCard.create({ data: { columnId: columns[3].id, title: "Publish demo", position: 1024, assigneeId: alice.id, dueDate: new Date("2027-01-08") } }),
   ]);
   await prisma.taskComment.createMany({ data: [
     { taskId: cards[0].id, authorId: alice.id, body: "Please keep the headline concise." },

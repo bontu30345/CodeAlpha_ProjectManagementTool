@@ -28,7 +28,11 @@ export function handler(fn: (req: Request, ctx: any, rid: string) => Promise<Res
       if (e instanceof ApiError) res = body(e.status, e.code, e.message, e.details);
       else if (e instanceof ZodError) res = body(422, "VALIDATION_ERROR", "Invalid request", e.flatten().fieldErrors);
       else if ((e as any)?.code === "P1001" || (e as any)?.code === "P2024") res = body(503, "DB_UNAVAILABLE", "Database unavailable, try again");
-      else { log(rid, "unhandled", { name: (e as Error).name }); res = body(500, "INTERNAL", "Something went wrong"); }
+      else {
+        const error = e instanceof Error ? e : new Error(String(e));
+        log(rid, "unhandled", { name: error.name, message: error.message, stack: error.stack });
+        res = body(500, "INTERNAL", "Something went wrong");
+      }
     }
     res.headers.set("x-request-id", rid);
     log(rid, "req", { method: req.method, path: new URL(req.url).pathname, status: res.status, ms: Date.now() - t0 });

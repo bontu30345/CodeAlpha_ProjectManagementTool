@@ -4,6 +4,7 @@ import { createTaskSchema } from "@/lib/validators-resources";
 import { readJson, TASK_SELECT } from "@/lib/route-helpers";
 import { GAP } from "@/lib/ordering";
 import { emit } from "@/lib/events";
+import { sendTaskNotification } from "@/lib/task-notifications";
 
 export const POST = handler(async (req) => {
   const userId = await requireUser();
@@ -27,6 +28,14 @@ export const POST = handler(async (req) => {
       select: TASK_SELECT,
     });
   });
+  if (body.assigneeId && body.assigneeId !== userId) {
+    await sendTaskNotification({
+      recipientId: body.assigneeId, actorId: userId, projectId, taskId: task.id, type: "TASK_ASSIGNED",
+      message: `You were assigned to ${task.title}`,
+      fingerprint: `assignment:${task.id}:none:${body.assigneeId}`,
+      emailSubject: `New task assigned: ${task.title}`,
+    });
+  }
   void emit(projectId, "card:created", { task, by: userId });
   return ok(task, 201);
 });

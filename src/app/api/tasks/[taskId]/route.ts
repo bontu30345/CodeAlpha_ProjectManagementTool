@@ -2,8 +2,8 @@ import { prisma } from "@/lib/prisma";
 import { handler, ok, err, requireUser, requireRole } from "@/lib/api";
 import { updateTaskSchema } from "@/lib/validators-resources";
 import { parseId, readJson, isPrismaCode, TASK_SELECT } from "@/lib/route-helpers";
-import { emit, emitToUser } from "@/lib/events";
-import { sendTaskNotification } from "@/lib/task-notifications";
+import { emit } from "@/lib/events";
+import { notificationTimeBucket, sendTaskNotification } from "@/lib/task-notifications";
 import { isProjectMember } from "@/lib/members";
 
 async function projectIdOf(taskId: string): Promise<string> {
@@ -38,31 +38,35 @@ export const PATCH = handler(async (req, { params }) => {
       });
       const nextDue = body.dueDate === undefined ? existing?.dueDate?.toISOString() ?? null : body.dueDate ? new Date(body.dueDate).toISOString() : null;
       const previousDue = existing?.dueDate?.toISOString() ?? null;
-      let assignmentNotification = null;
       const previousAssigneeId = existing?.assigneeId ?? null;
       const assigneeChanged = body.assigneeId !== undefined && body.assigneeId !== previousAssigneeId;
       const recipientId = body.assigneeId ?? null;
-      if (assigneeChanged && recipientId && recipientId !== userId) {
-        const reassigned = Boolean(previousAssigneeId);
-        const fingerprint = `assignment:${taskId}:${previousAssigneeId ?? "none"}:${recipientId}`;
-        try {
-          assignmentNotification = await tx.notification.create({
-            data: { userId: recipientId, actorId: userId, projectId, taskId, type: reassigned ? "TASK_REASSIGNED" : "TASK_ASSIGNED",
-              message: reassigned ? `You were reassigned to ${task.title}` : `You were assigned to ${task.title}`, fingerprint },
-          });
-        } catch (e) { if ((e as { code?: string })?.code !== "P2002") throw e; }
-      }
-      return { task, previousAssigneeId, dueChanged: body.dueDate !== undefined && nextDue !== previousDue, assignmentNotification };
+      return { task, previousAssigneeId, dueChanged: body.dueDate !== undefined && nextDue !== previousDue, assigneeChanged, recipientId };
     });
-    const { task, previousAssigneeId, dueChanged, assignmentNotification } = result;
-    const assigneeChanged = body.assigneeId !== undefined && body.assigneeId !== previousAssigneeId;
-    const recipientId = body.assigneeId !== undefined ? body.assigneeId : task.assignee?.id ?? null;
-    if (assignmentNotification) void emitToUser(assignmentNotification.userId, "notification:created", assignmentNotification);
+    const { task, dueChanged, assigneeChanged, recipientId } = result;
+    if (assigneeChanged && recipientId && recipientId !== userId) {
+      const reassigned = Boolean(result.previousAssigneeId);
+      await sendTaskNotification({
+        recipientId, actorId: userId, projectId, taskId, type: reassigned ? "TASK_REASSIGNED" : "TASK_ASSIGNED",
+        message: reassigned ? `You were reassigned to ${task.title}` : `You were assigned to ${task.title}`,
+        fingerprint: `assignment:${taskId}:${result.previousAssigneeId ?? "none"}:${recipientId}:${notificationTimeBucket()}`,
+        emailSubject: `${reassigned ? "Task reassigned" : "New task assigned"}: ${task.title}`,
+      });
+    } else if (assigneeChanged && result.previousAssigneeId && !recipientId) {
+      const prior = await prisma.notification.findMany({
+        where: { taskId, userId: result.previousAssigneeId, fingerprint: { startsWith: `assignment:${taskId}:` } },
+        select: { id: true, fingerprint: true },
+      });
+      await Promise.all(prior.map((notification) => prisma.notification.update({
+        where: { id: notification.id },
+        data: { fingerprint: `${notification.fingerprint}:unassigned:${notificationTimeBucket()}` },
+      })));
+    }
     if (dueChanged && recipientId && recipientId !== userId) {
       await sendTaskNotification({
         recipientId, actorId: userId, projectId, taskId, type: "TASK_DUE_CHANGED",
         message: `The due date changed for ${task.title}`,
-        fingerprint: `due:${taskId}:${body.dueDate ?? "none"}`,
+        fingerprint: `due:${taskId}:${body.dueDate ?? "none"}:${notificationTimeBucket()}`,
         emailSubject: `Due date updated: ${task.title}`,
       });
     }

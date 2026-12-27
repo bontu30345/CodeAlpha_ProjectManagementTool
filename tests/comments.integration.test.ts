@@ -9,7 +9,10 @@ vi.mock("@/lib/events", () => ({
   emit: vi.fn(async () => {}),
   emitToUser: vi.fn(async () => {}),
 }));
-vi.mock("@/lib/task-notifications", () => ({ sendTaskNotification: vi.fn(async () => {}) }));
+vi.mock("@/lib/task-notifications", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/task-notifications")>();
+  return { ...actual, sendTaskNotification: vi.fn(async () => null) };
+});
 
 vi.mock("@/lib/prisma", async () => {
   if (!state.testUrl) return { prisma: {} };
@@ -109,5 +112,13 @@ suite("comment routes against TEST_DATABASE_URL", () => {
     state.userId = memberId;
     const response = await GET(new Request(`http://localhost/api/tasks/${taskId}/comments?limit=500`), { params: Promise.resolve({ taskId }) } as any);
     expect(response.status).toBe(200);
+  });
+
+  it("allows simultaneous comments", async () => {
+    const responses = await Promise.all([
+      postComment("parallel one", memberId),
+      postComment("parallel two", otherMemberId),
+    ]);
+    expect(responses.map((response) => response.status)).toEqual([201, 201]);
   });
 });

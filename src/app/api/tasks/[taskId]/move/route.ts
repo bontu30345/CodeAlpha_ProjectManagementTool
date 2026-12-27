@@ -20,6 +20,9 @@ export const PATCH = handler(async (req, { params }) => {
     const target = await tx.boardColumn.findUnique({ where: { id: body.columnId }, select: { projectId: true, archivedAt: true } });
     if (!target || target.projectId !== projectId) throw err(404, "COLUMN_NOT_FOUND", "Target column not found");
     if (target.archivedAt) throw err(409, "COLUMN_ARCHIVED", "That column was archived. Refresh the board.");
+    const activeColumns = await tx.boardColumn.findMany({ where: { projectId, archivedAt: null }, orderBy: { position: "asc" }, select: { id: true } });
+    const doneColumnId = activeColumns.at(-1)?.id;
+    const completedAt = body.columnId === doneColumnId ? new Date() : null;
 
     // Siblings in the target column, excluding the moving card.
     const sibs = await tx.taskCard.findMany({ where: { columnId: body.columnId, id: { not: task.id } }, orderBy: { position: "asc" }, select: { id: true, position: true } });
@@ -37,7 +40,7 @@ export const PATCH = handler(async (req, { params }) => {
       pos = map.get(task.id)!;
     }
     // Optimistic concurrency: a concurrent move bumped `version` => 409, client refetches.
-    const upd = await tx.taskCard.updateMany({ where: { id: task.id, version: body.expectedVersion }, data: { columnId: body.columnId, position: pos, version: { increment: 1 } } });
+    const upd = await tx.taskCard.updateMany({ where: { id: task.id, version: body.expectedVersion }, data: { columnId: body.columnId, position: pos, completedAt, version: { increment: 1 } } });
     if (upd.count === 0) throw err(409, "STALE_VERSION", "Someone else moved this card. Board refreshed.");
     return { id: task.id, columnId: body.columnId, position: pos, version: body.expectedVersion + 1 };
   });

@@ -5,7 +5,18 @@ if (!testUrl) console.log("Skipping notification integration tests: TEST_DATABAS
 const state = vi.hoisted(() => ({ userId: null as string | null, testUrl: process.env.TEST_DATABASE_URL as string | undefined }));
 vi.mock("@/lib/auth", () => ({ currentUserId: async () => state.userId }));
 vi.mock("@/lib/events", () => ({ emit: vi.fn(async () => {}), emitToUser: vi.fn(async () => {}) }));
-vi.mock("@/lib/task-notifications", () => ({ sendTaskNotification: vi.fn(async () => {}), mentionedMemberIds: () => [] }));
+vi.mock("@/lib/task-notifications", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/task-notifications")>();
+  return {
+    ...actual,
+    notificationTimeBucket: () => Math.floor(Date.now() / 60_000),
+    sendTaskNotification: vi.fn(async (input: any) => {
+      const { prisma } = await import("@/lib/prisma");
+      await prisma.notification.createMany({ data: [{ userId: input.recipientId, actorId: input.actorId, projectId: input.projectId, taskId: input.taskId, type: input.type, message: input.message, fingerprint: input.fingerprint }], skipDuplicates: true });
+      return null;
+    }),
+  };
+});
 vi.mock("@/lib/prisma", async () => {
   if (!state.testUrl) return { prisma: {} };
   const { PrismaClient } = await import("@prisma/client");
@@ -53,5 +64,13 @@ suite("notification recipient integration", () => {
     await addComment(new Request(`http://localhost/api/tasks/${taskId}/comments`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ body: "Bob comments" }) }), { params: Promise.resolve({ taskId }) } as any);
     expect(await prisma.notification.count({ where: { userId: alice, readAt: null } })).toBe(1);
     expect(await prisma.notification.count({ where: { userId: bob, readAt: null } })).toBe(1);
+  });
+
+  it("creates assignment notifications again after unassign and reassign", async () => {
+    state.userId = alice;
+    await updateTask(new Request(`http://localhost/api/tasks/${taskId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ assigneeId: null }) }), { params: Promise.resolve({ taskId }) } as any);
+    await updateTask(new Request(`http://localhost/api/tasks/${taskId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ assigneeId: bob }) }), { params: Promise.resolve({ taskId }) } as any);
+    const bobAssignmentCount = await prisma.notification.count({ where: { taskId, userId: bob, type: { in: ["TASK_ASSIGNED", "TASK_REASSIGNED"] } } });
+    expect(bobAssignmentCount).toBeGreaterThanOrEqual(2);
   });
 });

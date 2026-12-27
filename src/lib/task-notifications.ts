@@ -3,6 +3,10 @@ import { emitToUser } from "./events";
 
 export type TaskNotificationType = "TASK_ASSIGNED" | "TASK_REASSIGNED" | "TASK_DUE_CHANGED" | "TASK_MENTIONED";
 
+export function notificationTimeBucket(date = new Date()) {
+  return Math.floor(date.getTime() / 60_000);
+}
+
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character]!));
 }
@@ -23,15 +27,12 @@ export async function sendTaskNotification(input: {
   emailSubject: string;
 }) {
   if (await prisma.notification.findFirst({ where: { userId: input.recipientId, fingerprint: input.fingerprint }, select: { id: true } })) return null;
-  let notification;
-  try {
-    notification = await prisma.notification.create({
-      data: { userId: input.recipientId, actorId: input.actorId, projectId: input.projectId, taskId: input.taskId, type: input.type, message: input.message, fingerprint: input.fingerprint },
-    });
-  } catch (error) {
-    if ((error as { code?: string }).code === "P2002") return null;
-    throw error;
-  }
+  await prisma.notification.createMany({
+    data: [{ userId: input.recipientId, actorId: input.actorId, projectId: input.projectId, taskId: input.taskId, type: input.type, message: input.message, fingerprint: input.fingerprint }],
+    skipDuplicates: true,
+  });
+  const notification = await prisma.notification.findFirst({ where: { userId: input.recipientId, fingerprint: input.fingerprint } });
+  if (!notification) return null;
 
   void emitToUser(input.recipientId, "notification:created", notification);
 

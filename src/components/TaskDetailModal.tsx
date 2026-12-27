@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "@/lib/client-api";
 import type { Column, Comment, Task } from "@/types/board";
 import { useToast } from "./Toast";
+import { isDone as taskIsDone } from "@/lib/task-state";
 import { btnCls, ghostCls, inputCls } from "./ui";
 import { relativeTime } from "@/lib/relative-time";
 import { addCommentIfMissing } from "@/lib/comments";
@@ -16,7 +17,8 @@ export default function TaskDetailModal({ task, columns, members = [], userId, m
   const [desc, setDesc] = useState(task.description);
   const [assigneeId, setAssigneeId] = useState(task.assignee?.id ?? "");
   const [dueDate, setDueDate] = useState(task.dueDate ? new Date(task.dueDate).toISOString().slice(0, 10) : "");
-  const [completed, setCompleted] = useState(Boolean(task.completedAt));
+  const initialColumn = columns.find((column) => column.id === task.columnId);
+  const [completed, setCompleted] = useState(taskIsDone(task, initialColumn ? { id: initialColumn.id, position: initialColumn.position, archivedAt: null } : undefined, columns.map((column) => ({ id: column.id, position: column.position, archivedAt: null }))));
   const [comments, setComments] = useState<Comment[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -55,7 +57,7 @@ export default function TaskDetailModal({ task, columns, members = [], userId, m
     if (!title.trim()) return toast({ message: "Title can't be empty.", type: "error" });
     setBusy(true);
     try {
-      const r = await api<Partial<Task>>(`/api/tasks/${task.id}`, { method: "PATCH", body: JSON.stringify({ title: title.trim(), description: desc, dueDate: dueDate ? new Date(`${dueDate}T23:59:59.000Z`).toISOString() : null, completed }) });
+      const r = await api<Partial<Task>>(`/api/tasks/${task.id}`, { method: "PATCH", body: JSON.stringify({ title: title.trim(), description: desc, dueDate: dueDate ? new Date(`${dueDate}T12:00:00.000Z`).toISOString() : null, completed }) });
       onUpdated({ ...task, ...r });
       toast({ message: "Changes saved.", type: "success" });
     }
@@ -84,7 +86,7 @@ export default function TaskDetailModal({ task, columns, members = [], userId, m
     setColumnId(nextId);
     const moved = await onMove(task.id, nextId);
     if (!moved) { setColumnId(previousId); return; }
-    const targetDone = columns.find((column) => column.id === nextId)?.name.trim().toLowerCase() === "done";
+    const targetDone = taskIsDone({ ...task, columnId: nextId, completedAt: null }, columns.find((column) => column.id === nextId) ? { id: nextId, position: columns.find((column) => column.id === nextId)!.position, archivedAt: null } : undefined, columns.map((column) => ({ id: column.id, position: column.position, archivedAt: null })));
     if (targetDone !== completed) {
       setCompleted(targetDone);
       try {

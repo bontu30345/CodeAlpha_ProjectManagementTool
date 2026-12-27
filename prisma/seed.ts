@@ -26,12 +26,12 @@ async function main() {
     prisma.boardColumn.create({ data: { projectId: project.id, name, position: (index + 1) * 1024 } }),
   ));
   const cards = await Promise.all([
-    prisma.taskCard.create({ data: { columnId: columns[0].id, title: "Write landing copy", position: 1024, assigneeId: bob.id, dueDate: new Date("2026-12-28") } }),
-    prisma.taskCard.create({ data: { columnId: columns[0].id, title: "Set up CI", position: 2048, assigneeId: alice.id, dueDate: new Date("2026-12-30") } }),
-    prisma.taskCard.create({ data: { columnId: columns[1].id, title: "Build Kanban board", position: 1024, assigneeId: alice.id, dueDate: new Date("2027-01-02") } }),
-    prisma.taskCard.create({ data: { columnId: columns[1].id, title: "Add project members", position: 2048, assigneeId: bob.id, dueDate: new Date("2027-01-04") } }),
-    prisma.taskCard.create({ data: { columnId: columns[2].id, title: "Review notifications", position: 1024, assigneeId: bob.id, dueDate: new Date("2027-01-06") } }),
-    prisma.taskCard.create({ data: { columnId: columns[3].id, title: "Publish demo", position: 1024, assigneeId: alice.id, dueDate: new Date("2027-01-08") } }),
+    prisma.taskCard.create({ data: { columnId: columns[0].id, title: "Write landing copy", position: 1024, assigneeId: bob.id, dueDate: new Date("2026-12-28T12:00:00.000Z") } }),
+    prisma.taskCard.create({ data: { columnId: columns[0].id, title: "Set up CI", position: 2048, assigneeId: alice.id, dueDate: new Date("2026-12-30T12:00:00.000Z") } }),
+    prisma.taskCard.create({ data: { columnId: columns[1].id, title: "Build Kanban board", position: 1024, assigneeId: alice.id, dueDate: new Date("2027-01-02T12:00:00.000Z") } }),
+    prisma.taskCard.create({ data: { columnId: columns[1].id, title: "Add project members", position: 2048, assigneeId: bob.id, dueDate: new Date("2027-01-04T12:00:00.000Z") } }),
+    prisma.taskCard.create({ data: { columnId: columns[2].id, title: "Review notifications", position: 1024, assigneeId: bob.id, dueDate: new Date("2027-01-06T12:00:00.000Z") } }),
+    prisma.taskCard.create({ data: { columnId: columns[3].id, title: "Publish demo", position: 1024, assigneeId: alice.id, dueDate: new Date("2027-01-08T12:00:00.000Z") } }),
   ]);
   await prisma.taskComment.createMany({ data: [
     { taskId: cards[0].id, authorId: alice.id, body: "Please keep the headline concise." },

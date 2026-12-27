@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { AlignLeft, CalendarDays, Check, Copy, ExternalLink, MessageSquare, MoveRight, Pencil, Trash2, UserPlus } from "lucide-react";
 import type { Column, Task } from "@/types/board";
 import { useToast } from "./Toast";
+import { isDone as taskIsDone } from "@/lib/task-state";
 
 type Props = {
   task: Task; columnName?: string; columns?: Column[]; slug?: string; onOpen: (id: string) => void;
@@ -52,10 +53,15 @@ export default function TaskCard({ task, columnName, columns = [], slug, onOpen,
     setMenu((v) => !v);
   };
   const act = (action: () => void) => { setMenu(false); setMoving(false); action(); };
-  const isDone = Boolean(task.completedAt) || columnName?.trim().toLowerCase() === "done";
+  const column = columns.find((item) => item.id === task.columnId);
+  const isDone = taskIsDone(task, column ? { id: column.id, position: column.position, archivedAt: null } : undefined, columns.map((item) => ({ id: item.id, position: item.position, archivedAt: null })));
   const due = task.dueDate ? new Date(task.dueDate) : null;
-  const dueState = isDone ? "done" : due && due.getTime() < Date.now() ? "overdue" : due && due.getTime() - Date.now() <= 86_400_000 ? "soon" : "due";
-  const dueLabel = due ? due.toLocaleDateString(undefined, { month: "short", day: "numeric" }) : null;
+  const today = new Date();
+  const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  const dueUtc = due ? Date.UTC(due.getUTCFullYear(), due.getUTCMonth(), due.getUTCDate()) : null;
+  const days = dueUtc === null ? null : (dueUtc - todayUtc) / 86_400_000;
+  const dueState = isDone ? "done" : days !== null && days < 0 ? "overdue" : days !== null && days <= 1 ? "soon" : "due";
+  const dueLabel = due ? due.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : null;
   const assignees = task.assignees?.length ? task.assignees : task.assignee ? [task.assignee] : [];
   const visibleAssignees = assignees.slice(0, 3);
   const extraAssignees = Math.max(0, assignees.length - visibleAssignees.length);

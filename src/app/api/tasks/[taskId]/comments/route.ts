@@ -50,7 +50,7 @@ export const POST = handler(async (req, { params }) => {
       tx.notification.create({ data: { userId: recipientId, actorId: userId, projectId, taskId, type: "COMMENT_ADDED", message: `${c.author.name} commented on ${task?.title ?? "a task"}` } }),
     ));
     return { c, notifications, mentionIds, taskTitle: task?.title ?? "a task" };
-  }, { isolationLevel: "Serializable" });
+  });
   for (const notification of notifications) void emitToUser(notification.userId, "notification:created", notification);
   for (const recipientId of mentionIds) {
     await sendTaskNotification({

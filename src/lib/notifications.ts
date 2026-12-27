@@ -2,7 +2,15 @@ export function pickRecipients(input: {
   actorId: string;
   assigneeId?: string | null;
   priorCommenterIds?: string[];
+  kind?: "TASK_ASSIGNED" | "COMMENT_ADDED" | "ADDED_TO_PROJECT";
+  addedUserId?: string | null;
 }): string[] {
+  if (input.kind === "TASK_ASSIGNED") {
+    return input.assigneeId && input.assigneeId !== input.actorId ? [input.assigneeId] : [];
+  }
+  if (input.kind === "ADDED_TO_PROJECT") {
+    return input.addedUserId && input.addedUserId !== input.actorId ? [input.addedUserId] : [];
+  }
   const ids = new Set<string>();
   if (input.assigneeId) ids.add(input.assigneeId);
   for (const id of input.priorCommenterIds ?? []) ids.add(id);

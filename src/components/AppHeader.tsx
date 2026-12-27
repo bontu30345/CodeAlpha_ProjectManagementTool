@@ -25,6 +25,7 @@ export default function AppHeader({ user, breadcrumb = "Projects", projectId }: 
   const socketConnected = useRef(false);
   const lastFocusFetch = useRef(0);
   const fetchGeneration = useRef("");
+  const fetchedFor = useRef("");
 
   async function refreshNotifications() {
     try {
@@ -46,7 +47,10 @@ export default function AppHeader({ user, breadcrumb = "Projects", projectId }: 
     setNotifications([]);
     setUnreadCount(0);
     previousUnread.current = null;
-    void refreshNotifications();
+    if (fetchedFor.current !== user.id) {
+      fetchedFor.current = user.id;
+      void refreshNotifications();
+    }
   }, [user.id]);
 
   useEffect(() => {
@@ -108,6 +112,9 @@ export default function AppHeader({ user, breadcrumb = "Projects", projectId }: 
   }
 
   async function signOut() {
+    setNotifications([]);
+    setUnreadCount(0);
+    fetchedFor.current = "";
     await api("/api/auth/logout", { method: "POST" });
     window.location.href = "/login";
   }

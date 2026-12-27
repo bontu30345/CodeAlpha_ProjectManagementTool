@@ -5,9 +5,12 @@ export type SocketEvent = BoardEvent | "notification:created";
 async function post(url: string, room: string, event: SocketEvent, payload: Record<string, unknown>) {
   try {
     const secret = process.env.EMIT_SHARED_SECRET;
-    await fetch(`${url}/emit`, { method: "POST", headers: { "content-type": "application/json", ...(secret ? { "x-emit-secret": secret } : {}) },
+    const response = await fetch(`${url}/emit`, { method: "POST", headers: { "content-type": "application/json", ...(secret ? { "x-emit-secret": secret } : {}) },
       body: JSON.stringify({ room, event, payload }), signal: AbortSignal.timeout(500) });
-  } catch { /* clients fall back to refetch-on-focus polling */ }
+    if (!response.ok) console.warn("socket_emit_failed", { status: response.status });
+  } catch {
+    console.warn("socket_emit_failed");
+  }
 }
 
 export async function emit(projectId: string, event: BoardEvent, payload: Record<string, unknown>) {

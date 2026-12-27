@@ -5,11 +5,12 @@ import type { Column, Comment, Task } from "@/types/board";
 import { useToast } from "./Toast";
 import { btnCls, ghostCls, inputCls } from "./ui";
 import { relativeTime } from "@/lib/relative-time";
+import { addCommentIfMissing } from "@/lib/comments";
 import { X } from "lucide-react";
 type Page = { items: Comment[]; nextCursor: string | null };
-type Props = { task: Task; columns: Column[]; members?: { id: string; name: string; role: "OWNER" | "MEMBER" }[]; userId: string; myRole: "OWNER" | "MEMBER"; liveComment: { taskId: string; comment: Comment } | null; onClose: () => void;
-  onUpdated: (t: Task) => void; onDeleted: (id: string) => void; onMove: (taskId: string, columnId: string) => Promise<boolean>; onCommentAdded: (taskId: string) => void };
-export default function TaskDetailModal({ task, columns, members = [], userId, myRole, liveComment, onClose, onUpdated, onDeleted, onMove, onCommentAdded }: Props) {
+type Props = { task: Task; columns: Column[]; members?: { id: string; name: string; role: "OWNER" | "MEMBER" }[]; userId: string; myRole: "OWNER" | "MEMBER"; liveComment: { taskId: string; comment: Comment } | null; liveCommentDeleted?: { taskId: string; commentId: string } | null; initialFocus?: "assignee" | "dueDate" | "column"; onClose: () => void;
+  onUpdated: (t: Task) => void; onDeleted: (id: string) => void; onMove: (taskId: string, columnId: string) => Promise<boolean>; onCommentAdded: (taskId: string) => void; onCommentDeleted?: (taskId: string) => void };
+export default function TaskDetailModal({ task, columns, members = [], userId, myRole, liveComment, liveCommentDeleted, initialFocus, onClose, onUpdated, onDeleted, onMove, onCommentAdded, onCommentDeleted }: Props) {
   const toast = useToast();
   const [title, setTitle] = useState(task.title);
   const [desc, setDesc] = useState(task.description);
@@ -24,9 +25,16 @@ export default function TaskDetailModal({ task, columns, members = [], userId, m
   const [columnId, setColumnId] = useState(task.columnId);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
+  const assigneeRef = useRef<HTMLSelectElement>(null);
+  const dueDateRef = useRef<HTMLInputElement>(null);
+  const columnRef = useRef<HTMLSelectElement>(null);
   const fail = (e: unknown) => toast({ message: e instanceof Error ? e.message : "Something went wrong", type: "error" });
 
-  useEffect(() => { titleRef.current?.focus(); const k = (e: KeyboardEvent) => e.key === "Escape" && onClose(); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
+  useEffect(() => {
+    const target = initialFocus === "assignee" ? assigneeRef.current : initialFocus === "dueDate" ? dueDateRef.current : initialFocus === "column" ? columnRef.current : titleRef.current;
+    target?.focus();
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose(); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
+  }, [onClose, initialFocus]);
   useEffect(() => setColumnId(task.columnId), [task.columnId]);
   useEffect(() => {
     let live = true; setLoading(true);
@@ -35,8 +43,11 @@ export default function TaskDetailModal({ task, columns, members = [], userId, m
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task.id]);
   useEffect(() => { // live comments from teammates; de-duplicated by id
-    if (liveComment?.taskId === task.id) setComments((c) => (c.some((x) => x.id === liveComment.comment.id) ? c : [liveComment.comment, ...c]));
+    if (liveComment?.taskId === task.id) setComments((c) => addCommentIfMissing(c, liveComment.comment));
   }, [liveComment, task.id]);
+  useEffect(() => {
+    if (liveCommentDeleted?.taskId === task.id) setComments((list) => list.filter((comment) => comment.id !== liveCommentDeleted.commentId));
+  }, [liveCommentDeleted, task.id]);
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -88,7 +99,7 @@ export default function TaskDetailModal({ task, columns, members = [], userId, m
     setBusy(true);
     try {
       const c = await api<Comment>(`/api/tasks/${task.id}/comments`, { method: "POST", body: JSON.stringify({ body: body.trim() }) });
-      setComments((l) => (l.some((x) => x.id === c.id) ? l : [c, ...l])); setBody(""); onCommentAdded(task.id);
+      setComments((l) => addCommentIfMissing(l, c)); setBody(""); onCommentAdded(task.id);
     } catch (err) { fail(err); }
     setBusy(false);
   }
@@ -101,6 +112,7 @@ export default function TaskDetailModal({ task, columns, members = [], userId, m
     try {
       await api(`/api/tasks/${task.id}/comments/${commentId}`, { method: "DELETE" });
       setComments((list) => list.filter((comment) => comment.id !== commentId));
+      onCommentDeleted?.(task.id);
       toast({ message: "Comment deleted" });
     } catch (err) { fail(err); }
   }
@@ -117,17 +129,17 @@ export default function TaskDetailModal({ task, columns, members = [], userId, m
           <textarea value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={5000} rows={4} placeholder="Add a description" aria-label="Description" className={inputCls} />
           {task.createdAt && <p className="text-xs text-slate-400" title={new Date(task.createdAt).toLocaleString()}>Created {relativeTime(task.createdAt)}</p>}
           <div className="flex gap-3">
-            <label className="flex-1 text-sm text-slate-300">Due date<input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={`${inputCls} mt-1`} /></label>
+            <label className="flex-1 text-sm text-slate-300">Due date<input ref={dueDateRef} type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={`${inputCls} mt-1`} /></label>
             <label className="flex items-center gap-2 pt-6 text-sm text-slate-300"><input type="checkbox" checked={completed} onChange={(e) => setCompleted(e.target.checked)} />Done</label>
           </div>
           <label className="block text-sm text-slate-300" htmlFor="assignee">Assignee
-            <select id="assignee" value={assigneeId} onChange={(e) => void changeAssignee(e.target.value)} className={`${inputCls} mt-1`}>
+            <select ref={assigneeRef} id="assignee" value={assigneeId} onChange={(e) => void changeAssignee(e.target.value)} className={`${inputCls} mt-1`}>
               <option value="">Unassigned</option>
               {members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
             </select>
           </label>
           <label className="block text-sm text-slate-300" htmlFor="col">Column
-            <select id="col" value={columnId} onChange={(e) => void changeColumn(e.target.value)} className={`${inputCls} mt-1 text-slate-300`}>{columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+            <select ref={columnRef} id="col" value={columnId} onChange={(e) => void changeColumn(e.target.value)} className={`${inputCls} mt-1 text-slate-300`}>{columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
           </label>
         </form>
         <h3 className="mb-2 mt-6 text-sm font-medium text-slate-200">Comments</h3>

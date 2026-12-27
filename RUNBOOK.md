@@ -7,3 +7,5 @@
 - **Socket not connecting**: verify `NEXT_PUBLIC_SOCKET_URL`, `APP_ORIGIN`, `SOCKET_PORT`, and proxy WebSocket upgrade support. Check `curl http://localhost:4001/health`.
 - **Cookie/CORS**: socket auth reads the `session` cookie; `withCredentials` must be enabled and the socket CORS origin must match `APP_ORIGIN`. Different ports are allowed on localhost, but HTTPS/proxy deployments need matching secure-cookie/CORS configuration.
 - **Notification backlog**: REST `GET /api/notifications` remains the fallback. Verify unreadCount and run `PATCH /api/notifications/read` with `{ all: true }`; inspect for stuck emit-processes only after DB notification writes succeed.
+- **Column does not exist**: verify migrations/column IDs, refresh the board, and do not write against an archived column.
+- **ENOSPC on C:** set `$env:TEMP="D:\temp"; $env:TMP="D:\temp"` and ensure the alternate temporary directory exists.

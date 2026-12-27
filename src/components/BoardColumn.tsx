@@ -6,8 +6,9 @@ import TaskCard from "./TaskCard";
 import { btnCls, inputCls } from "./ui";
 type Props = { column: Column; onOpen: (id: string) => void; onDeleteTask?: (id: string) => void; onDragStart: (id: string) => void;
   onDropTask: (columnId: string, dropOnTaskId: string | null) => void; onCreate: (columnId: string, title: string) => Promise<boolean>;
-  onRename: (columnId: string, name: string) => void; onArchive: (columnId: string) => void; onDuplicateTask?: (task: import("@/types/board").Task) => void; openTaskId?: string | null };
-export default function BoardColumn({ column, onOpen, onDeleteTask, onDragStart, onDropTask, onCreate, onRename, onArchive, onDuplicateTask, openTaskId }: Props) {
+  onRename: (columnId: string, name: string) => void; onArchive: (columnId: string) => void; onDuplicateTask?: (task: import("@/types/board").Task) => void; openTaskId?: string | null;
+  slug?: string; columns?: Column[]; onOpenFocus?: (id: string, focus: "assignee" | "dueDate" | "column") => void; onRenameTask?: (taskId: string, title: string) => Promise<boolean>; onMoveTask?: (taskId: string, columnId: string) => Promise<boolean>; onDragEnd?: () => void };
+export default function BoardColumn({ column, onOpen, onDeleteTask, onDragStart, onDropTask, onCreate, onRename, onArchive, onDuplicateTask, openTaskId, slug, columns = [], onOpenFocus, onRenameTask, onMoveTask, onDragEnd }: Props) {
   const [over, setOver] = useState(false);
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState("");
@@ -25,7 +26,7 @@ export default function BoardColumn({ column, onOpen, onDeleteTask, onDragStart,
   }
   return (
     <section aria-label={column.name}
-      onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }}
+      onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }} onDragEnd={() => { setOver(false); onDragEnd?.(); }}
       onDrop={(e) => { e.preventDefault(); setOver(false); onDropTask(column.id, null); }}
       className={`flex h-fit max-h-[calc(100dvh-14rem)] flex-col self-start rounded-xl border bg-[#161d2e] p-3 ${over ? "border-2 border-[#71e5aa] bg-[#1b2830]" : "border-[#242d44]"}`}>
       <h2 className="mb-3 flex items-center justify-between text-sm font-medium text-slate-200">
@@ -39,15 +40,18 @@ export default function BoardColumn({ column, onOpen, onDeleteTask, onDragStart,
         </div>
       </h2>
       <ul className="flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain" onDragOver={(e) => e.preventDefault()}>
-        {column.tasks.map((t) => <TaskCard key={t.id} task={t} columnName={column.name} onOpen={onOpen} onDelete={onDeleteTask} onDuplicate={onDuplicateTask} selected={openTaskId === t.id} onDragStart={onDragStart} onDropOn={(id) => onDropTask(column.id, id)} />)}
+        {column.tasks.map((t) => <TaskCard key={t.id} task={t} columnName={column.name} columns={columns} slug={slug} onOpen={onOpen} onOpenFocus={onOpenFocus} onRenameTask={onRenameTask} onMove={onMoveTask} onDelete={onDeleteTask} onDuplicate={onDuplicateTask} selected={openTaskId === t.id} onDragStart={onDragStart} onDropOn={(id) => onDropTask(column.id, id)} />)}
         {column.tasks.length === 0 && <li className="min-h-[3rem] rounded-lg border border-dashed border-[#45516d] px-3 py-3 text-center text-sm text-slate-400">Drop cards here</li>}
       </ul>
       {adding ? (
-        <form onSubmit={add} className="mt-3">
-          <input ref={inputRef} value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { setAdding(false); setTitle(""); } }} maxLength={200} placeholder="Card title" aria-label={`Add a card to ${column.name}`} className={`${inputCls} text-base`} />
-          <div className="mt-2 flex gap-2"><button disabled={busy || !title.trim()} className={btnCls}>Add</button><button type="button" onClick={() => { setAdding(false); setTitle(""); }} className="text-sm text-slate-400">Cancel</button></div>
+        <form onSubmit={add} className="mt-2">
+          <input ref={inputRef} value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { setAdding(false); setTitle(""); } }} maxLength={200} placeholder="Card title" aria-label={`Add a card to ${column.name}`} className={`${inputCls} h-9 text-sm`} />
+          <div className="mt-2 flex items-center gap-2">
+            <button disabled={busy || !title.trim()} className={`${btnCls} h-9 px-3 py-1.5 text-sm`}>Add card</button>
+            <button type="button" aria-label="Close add card form" onClick={() => { setAdding(false); setTitle(""); }} className="flex h-9 w-9 items-center justify-center rounded-md text-lg text-slate-400 hover:bg-[#27304a] hover:text-white">×</button>
+          </div>
         </form>
-      ) : <button onClick={() => setAdding(true)} className="mt-3 min-h-11 text-left text-sm text-slate-400 hover:text-slate-100">+ Add a card</button>}
+      ) : <button onClick={() => setAdding(true)} className="mt-2 min-h-9 text-left text-sm text-slate-400 hover:text-slate-100">+ Add a card</button>}
     </section>
   );
 }

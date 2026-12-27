@@ -49,13 +49,16 @@ export function useProjectSocket(projectId: string | null, handlers: ProjectSock
         reconnectionDelay: 1000, reconnectionDelayMax: 15_000, randomizationFactor: 0.5, timeout: 8000 });
     } catch { goOffline(); return; }
 
-    const join = () => socket.timeout(5000).emit("join", projectId, (timeoutErr: unknown, res?: { ok: boolean; code?: string }) => {
+    const join = () => {
+      setStatus("connecting");
+      socket.timeout(5000).emit("join", projectId, (timeoutErr: unknown, res?: { ok: boolean; code?: string }) => {
       if (disposed) return;
       if (timeoutErr || !res?.ok) { if (res?.code === "FORBIDDEN" || res?.code === "BAD_ID") socket.disconnect(); goOffline(); return; }
       setStatus("live"); stopPolling();
       if (hasJoined) resync(); // events may have been missed while disconnected
       hasJoined = true;
-    });
+      });
+    };
     const listen = (name: BoardEventName, key: keyof ProjectSocketHandlers) => socket.on(name, (env: BoardEnvelope) => {
       if (!env || env.projectId !== projectId || isDup(env.id)) return;
       safe(handlersRef.current[key] as any, env);
@@ -63,7 +66,7 @@ export function useProjectSocket(projectId: string | null, handlers: ProjectSock
     listen("card:created", "onCardCreated"); listen("card:moved", "onCardMoved"); listen("comment:added", "onCommentAdded");
     listen("card:updated", "onCardUpdated"); listen("card:deleted", "onCardDeleted"); listen("comment:deleted", "onCommentDeleted");
     listen("board:updated", "onBoardUpdated");
-    socket.on("connect", join); socket.on("disconnect", goOffline); socket.on("connect_error", goOffline);
+    socket.on("connect", join); socket.on("disconnect", goOffline); socket.on("connect_error", () => { if (!disposed) setStatus("connecting"); startPolling(); });
     const onVisible = () => { if (document.visibilityState === "visible" && !socket.connected) resync(); };
     document.addEventListener("visibilitychange", onVisible);
     setStatus("connecting");

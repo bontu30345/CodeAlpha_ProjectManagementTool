@@ -1,9 +1,10 @@
 import { prisma } from "@/lib/prisma";
-import { commentSchema, idParam } from "@/lib/validators";
+import { idParam } from "@/lib/validators";
 import { handler, ok, err, requireUser, requireRole } from "@/lib/api";
 import { emit, emitToUser } from "@/lib/events";
 import { pickRecipients } from "@/lib/notifications";
 import { mentionedMemberIds, sendTaskNotification } from "@/lib/task-notifications";
+import { CommentInputError, normalizeCommentBody } from "@/lib/comments";
 
 async function projectOf(taskId: string) {
   const t = await prisma.taskCard.findUnique({ where: { id: taskId }, select: { column: { select: { projectId: true } } } });
@@ -31,14 +32,20 @@ export const POST = handler(async (req, { params }) => {
   const userId = await requireUser(); const taskId = await tid(params);
   const projectId = await projectOf(taskId);
   await requireRole(projectId, userId, "comment:write");
-  const { body } = commentSchema.parse(await req.json().catch(() => { throw err(400, "BAD_JSON", "Malformed JSON"); }));
+  const input = await req.json().catch(() => { throw err(400, "BAD_JSON", "Malformed JSON"); }) as { body?: unknown };
+  let body: string;
+  try { body = normalizeCommentBody(input?.body); }
+  catch (e) {
+    if (e instanceof CommentInputError) throw err(422, e.code, e.message);
+    throw e;
+  }
   const { c, notifications, mentionIds, taskTitle } = await prisma.$transaction(async (tx) => {
     const c = await tx.taskComment.create({ data: { taskId, authorId: userId, body }, select: { id: true, body: true, createdAt: true, author: { select: { id: true, name: true } } } });
     const task = await tx.taskCard.findUnique({ where: { id: taskId }, select: { title: true, assigneeId: true } });
     const prior = await tx.taskComment.findMany({ where: { taskId, authorId: { not: userId } }, distinct: ["authorId"], select: { authorId: true } });
     const members = await tx.projectMember.findMany({ where: { projectId }, select: { userId: true, user: { select: { id: true, name: true, email: true } } } });
     const mentionIds = mentionedMemberIds(body, members.map((member) => ({ id: member.user.id, name: member.user.name, email: member.user.email })).filter((member) => member.id !== userId));
-    const recipients = pickRecipients({ actorId: userId, assigneeId: task?.assigneeId, priorCommenterIds: prior.map((row) => row.authorId) }).filter((recipientId) => !mentionIds.includes(recipientId));
+    const recipients = pickRecipients({ kind: "COMMENT_ADDED", actorId: userId, assigneeId: task?.assigneeId, priorCommenterIds: prior.map((row) => row.authorId) }).filter((recipientId) => !mentionIds.includes(recipientId));
     const notifications = await Promise.all(recipients.map((recipientId) =>
       tx.notification.create({ data: { userId: recipientId, actorId: userId, projectId, taskId, type: "COMMENT_ADDED", message: `${c.author.name} commented on ${task?.title ?? "a task"}` } }),
     ));

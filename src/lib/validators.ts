@@ -15,5 +15,5 @@ export const moveSchema = z.object({
   afterTaskId: id.nullable(),          // null = top of column
   expectedVersion: z.number().int().min(0),
 });
-export const commentSchema = z.object({ body: z.string().trim().min(1, "Comment can't be empty").max(2000) });
+export const commentSchema = z.object({ body: z.string().trim().min(1, "Comment can't be empty").max(2000, "Comment can't exceed 2000 characters") });
 export const idParam = id;

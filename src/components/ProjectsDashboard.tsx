@@ -72,13 +72,17 @@ export default function ProjectsDashboard({ user, projects: initialProjects, ini
     const project = projects.find((item) => item.id === initialDrawerId);
     if (project) {
       setDrawerProject(project);
-      setDrawerTab(initialTab);
+      setDrawerTab(initialTab === "settings" && project.role === "OWNER" ? "settings" : "members");
       if (initialInvite) {
         setDrawerTab("members");
         setTimeout(() => memberEmailRef.current?.focus(), 100);
       }
     }
   }, [initialDrawerId, initialInvite, initialTab, projects]);
+
+  useEffect(() => {
+    setProjects(initialProjects);
+  }, [initialProjects]);
 
   const teammateIds = new Set(projects.flatMap((project) => project.members.filter((member) => member.id !== user.id).map((member) => member.id)));
   const firstName = user.name.trim().split(/\s+/)[0] || user.name;
@@ -124,6 +128,9 @@ export default function ProjectsDashboard({ user, projects: initialProjects, ini
           ? current.members
           : [...current.members, { id: member.user.id, name: member.user.name, email: member.user.email, role: member.role }],
       } : current);
+      setProjects((current) => current.map((project) => project.id === drawerProject.id && !project.members.some((item) => item.id === member.user.id)
+        ? { ...project, members: [...project.members, { id: member.user.id, name: member.user.name, email: member.user.email, role: member.role }] }
+        : project));
       setMemberEmail("");
       router.refresh();
     } catch (err) { setDrawerError(err instanceof Error ? err.message : "Couldn't add member."); }
@@ -132,9 +139,22 @@ export default function ProjectsDashboard({ user, projects: initialProjects, ini
 
   async function removeMember(memberId: string) {
     if (!drawerProject) return;
+    const leaving = memberId === user.id;
+    if (leaving && !window.confirm("Leave this project?")) return;
     setDrawerBusy(true); setDrawerError("");
     try {
       await api(`/api/projects/${drawerProject.id}/members?userId=${encodeURIComponent(memberId)}`, { method: "DELETE" });
+      if (leaving) {
+        setProjects((current) => current.filter((project) => project.id !== drawerProject.id));
+        setDrawerProject(null);
+        router.refresh();
+        setDrawerBusy(false);
+        return;
+      }
+      setDrawerProject((current) => current ? { ...current, members: current.members.filter((member) => member.id !== memberId) } : current);
+      setProjects((current) => current.map((project) => project.id === drawerProject.id
+        ? { ...project, members: project.members.filter((member) => member.id !== memberId) }
+        : project));
       router.refresh();
     } catch (err) { setDrawerError(err instanceof Error ? err.message : "Couldn't remove member."); }
     setDrawerBusy(false);
@@ -296,10 +316,10 @@ export default function ProjectsDashboard({ user, projects: initialProjects, ini
               <button type="button" onClick={() => setDrawerProject(null)} aria-label="Close" className="flex h-9 w-9 items-center justify-center rounded-full border border-[#71e5aa]/60 text-slate-300">✕</button>
             </div>
             <h2 className="mt-6 text-2xl font-bold text-white">Project workspace</h2>
-            <p className="mt-2 text-sm text-slate-400">Manage {drawerProject.name} and the people working with you.</p>
-            <div className="mt-6 grid grid-cols-2 rounded-xl bg-[#111827] p-1">
+            <p className="mt-2 text-sm text-slate-400">{drawerProject.role === "OWNER" ? `Manage ${drawerProject.name} and the people working with you.` : `People working on ${drawerProject.name}`}</p>
+            <div className={`mt-6 grid ${drawerProject.role === "OWNER" ? "grid-cols-2" : "grid-cols-1"} rounded-xl bg-[#111827] p-1`}>
               <button type="button" onClick={() => setDrawerTab("members")} className={`rounded-lg py-2 text-sm ${drawerTab === "members" ? "bg-[#06090e] text-white" : "text-slate-400"}`}>Members {drawerProject.members.length}</button>
-              <button type="button" onClick={() => setDrawerTab("settings")} className={`rounded-lg py-2 text-sm ${drawerTab === "settings" ? "bg-[#06090e] text-white" : "text-slate-400"}`}>Settings</button>
+              {drawerProject.role === "OWNER" && <button type="button" onClick={() => setDrawerTab("settings")} className={`rounded-lg py-2 text-sm ${drawerTab === "settings" ? "bg-[#06090e] text-white" : "text-slate-400"}`}>Settings</button>}
             </div>
             {drawerTab === "members" ? (
               <div className="mt-6">
@@ -312,7 +332,7 @@ export default function ProjectsDashboard({ user, projects: initialProjects, ini
                     </div>
                   </form>
                 )}
-                {process.env.NODE_ENV !== "production" && <p className="mt-3 text-xs leading-5 text-slate-400">For the local demo, try the other registered account: alice@demo.dev or bob@demo.dev.</p>}
+                {drawerProject.role === "OWNER" && process.env.NODE_ENV !== "production" && <p className="mt-3 text-xs leading-5 text-slate-400">For the local demo, try the other registered account: alice@demo.dev or bob@demo.dev.</p>}
                 <div className="mt-6 space-y-2">
                   {drawerProject.members.map((member) => (
                       <div key={member.id} className="flex items-center rounded-lg border border-[#1d2430] p-3">
@@ -323,6 +343,7 @@ export default function ProjectsDashboard({ user, projects: initialProjects, ini
                       </div>
                   ))}
                 </div>
+                {drawerProject.role === "MEMBER" && <button type="button" onClick={() => void removeMember(user.id)} disabled={drawerBusy} className="mt-5 text-sm text-rose-300 hover:text-rose-200">Leave project</button>}
                 <div className="mt-3 min-h-5 text-sm text-rose-300" role="alert">{drawerError}</div>
               </div>
             ) : (
@@ -333,7 +354,7 @@ export default function ProjectsDashboard({ user, projects: initialProjects, ini
                   <label className="mt-5 block text-sm text-slate-300" htmlFor="drawer-description">Description</label>
                   <textarea id="drawer-description" name="description" defaultValue={drawerProject.description} rows={4} className="mt-2 w-full rounded-lg border border-[#202735] bg-[#0d121a] p-3 text-sm text-white" />
                   <button disabled={drawerBusy} className="mt-4 rounded-lg bg-[#71e5aa] px-4 py-2 text-sm font-bold text-[#071019] disabled:cursor-not-allowed disabled:opacity-60">{drawerBusy ? "Saving..." : "Save changes"}</button>
-                  <div className="mt-8 border-t border-[#1d2430] pt-5"><p className="text-sm font-semibold text-red-400">Danger zone</p><button type="button" onClick={deleteProject} className="mt-3 rounded-lg border border-red-500/50 px-4 py-2 text-sm text-red-400">Delete project</button></div>
+                  <div className="mt-8 border-t border-[#1d2430] pt-5"><p className="text-sm font-semibold text-red-400"></p><button type="button" onClick={deleteProject} className="mt-3 rounded-lg border border-red-500/50 px-4 py-2 text-sm text-red-400">Delete project</button></div>
                   <div className="mt-3 text-sm text-rose-300" role="alert">{drawerError}</div>
                 </form>
               ) : <p className="mt-6 text-sm text-slate-400">Only project owners can change settings.</p>

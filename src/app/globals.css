@@ -11,9 +11,15 @@
   35% { box-shadow: 0 0 0 6px rgba(113, 229, 170, 0.32); }
 }
 
+.task-card-dragging {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .notification-ring { animation: none; }
   *, *::before, *::after { scroll-behavior: auto !important; }
+  .task-card-dragging { transform: none; }
 }
 input[type="date"],
 input[type="datetime-local"] {

@@ -11,7 +11,7 @@ export const GET = handler(async (_req, { params }) => {
   const role = await requireRole(projectId, userId, "project:read"); // 404 for non-members
   const project = await prisma.project.findUnique({
     where: { id: projectId },
-    select: { id: true, name: true, description: true, createdAt: true, members: { orderBy: { id: "asc" }, select: { role: true, user: { select: { id: true, name: true } } } }, columns: {
+    select: { id: true, slug: true, name: true, description: true, createdAt: true, members: { orderBy: { id: "asc" }, select: { role: true, user: { select: { id: true, name: true } } } }, columns: {
       where: { archivedAt: null }, orderBy: { position: "asc" },
       select: { id: true, name: true, position: true, tasks: {
         orderBy: { position: "asc" }, take: TASKS_PER_COLUMN,

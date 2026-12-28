@@ -27,6 +27,8 @@ export default function TaskDetailModal({ task, columns, members = [], userId, m
   const [busy, setBusy] = useState(false);
   const [columnId, setColumnId] = useState(task.columnId);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // How the card looked when it was opened or last saved
+  const [original, setOriginal] = useState({ title, desc, dueDate, completed });
   const titleRef = useRef<HTMLInputElement>(null);
   const assigneeRef = useRef<HTMLSelectElement>(null);
   const dueDateRef = useRef<HTMLInputElement>(null);
@@ -58,8 +60,16 @@ export default function TaskDetailModal({ task, columns, members = [], userId, m
     if (!title.trim()) return toast({ message: "Title can't be empty.", type: "error" });
     setBusy(true);
     try {
-      const r = await api<Partial<Task>>(`/api/tasks/${task.id}`, { method: "PATCH", body: JSON.stringify({ title: title.trim(), description: desc, dueDate: dueDate ? dueDateAtNoon(dueDate).toISOString() : null, completed }) });
+      // Send only what you changed, so a teammate's edits are not overwritten
+      const changes: Record<string, unknown> = {};
+      if (title.trim() !== original.title) changes.title = title.trim();
+      if (desc !== original.desc) changes.description = desc;
+      if (dueDate !== original.dueDate) changes.dueDate = dueDate ? dueDateAtNoon(dueDate).toISOString() : null;
+      if (completed !== original.completed) changes.completed = completed;
+      if (Object.keys(changes).length === 0) { toast({ message: "Nothing to save.", type: "success" }); return; }
+      const r = await api<Partial<Task>>(`/api/tasks/${task.id}`, { method: "PATCH", body: JSON.stringify(changes) });
       onUpdated({ ...task, ...r });
+      setOriginal({ title: title.trim(), desc, dueDate, completed });
       toast({ message: "Changes saved.", type: "success" });
     }
     catch (err) { fail(err); }
@@ -92,6 +102,7 @@ export default function TaskDetailModal({ task, columns, members = [], userId, m
       setCompleted(targetDone);
       try {
         await api(`/api/tasks/${task.id}`, { method: "PATCH", body: JSON.stringify({ completed: targetDone }) });
+        setOriginal((o) => ({ ...o, completed: targetDone }));
         onUpdated({ ...task, completedAt: targetDone ? new Date().toISOString() : null });
       } catch (err) { setCompleted(!targetDone); fail(err); }
     }

@@ -135,7 +135,7 @@ git clone https://github.com/bontu30345/CodeAlpha_ProjectManagementTool.git
 Navigate into the project directory:
 
 ```bash
-cd CodeAlpha_ProjectManagementTool/p
+cd CodeAlpha_ProjectManagementTool
 ```
 
 ### 2. Install Dependencies

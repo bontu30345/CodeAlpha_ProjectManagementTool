@@ -16,7 +16,9 @@ export default function KanbanBoard({ initial, userId, initialOpenId }: { initia
   const [board, setBoard] = useState(initial);
   const boardRef = useRef(board); boardRef.current = board;
   const [openId, setOpenId] = useState<string | null>(initialOpenId ?? null);
+  const [modalFocus, setModalFocus] = useState<"assignee" | "dueDate" | "column" | undefined>();
   const [liveComment, setLiveComment] = useState<{ taskId: string; comment: Comment } | null>(null);
+  const [liveCommentDeleted, setLiveCommentDeleted] = useState<{ taskId: string; commentId: string } | null>(null);
   const dragId = useRef<string | null>(null);
   const inflight = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -32,7 +34,18 @@ export default function KanbanBoard({ initial, userId, initialOpenId }: { initia
   const status = useProjectSocket(initial.id, {
     onCardCreated: (e) => e.payload.by !== userId && scheduleRefresh(),
     onCardMoved: (e) => e.payload.by !== userId && scheduleRefresh(),
+    onCardDeleted: (e) => {
+      const taskId = e.payload.taskId as string;
+      setBoard((b) => ({ ...b, columns: b.columns.map((column) => ({ ...column, tasks: column.tasks.filter((task) => task.id !== taskId) })) }));
+      if (openId === taskId) setOpenId(null);
+    },
     onCommentAdded: (e) => { const c = e.payload.comment as Comment | undefined; if (c && c.author.id !== userId) { bump(e.payload.taskId); setLiveComment({ taskId: e.payload.taskId, comment: c }); } },
+    onCommentDeleted: (e) => {
+      const taskId = e.payload.taskId as string;
+      const commentId = e.payload.commentId as string;
+      if (e.payload.deletedBy !== userId) setBoard((b) => mapTasks(b, (t) => (t.id === taskId ? { ...t, _count: { comments: Math.max(0, (t._count?.comments ?? 0) - 1) } } : t)));
+      setLiveCommentDeleted({ taskId, commentId });
+    },
     onCardUpdated: scheduleRefresh,
     onBoardUpdated: scheduleRefresh,
     onResync: scheduleRefresh,
@@ -43,7 +56,19 @@ export default function KanbanBoard({ initial, userId, initialOpenId }: { initia
     catch (e) { toast({ message: e instanceof Error ? e.message : "Couldn't rename list" }); }
   }
   async function archiveColumn(columnId: string) {
-    try { await api(`/api/columns/${columnId}`, { method: "DELETE" }); await refresh(); }
+    try {
+      await api(`/api/columns/${columnId}`, { method: "DELETE" });
+      await refresh();
+      toast({
+        message: "List archived.",
+        type: "success",
+        actionLabel: "Undo",
+        onAction: () => { void (async () => {
+          try { await api(`/api/columns/${columnId}`, { method: "PATCH", body: JSON.stringify({ archived: false }) }); await refresh(); }
+          catch (e) { toast({ message: e instanceof Error ? e.message : "Couldn't restore list", type: "error" }); }
+        })(); },
+      });
+    }
     catch (e) { toast({ message: e instanceof Error ? e.message : "Couldn't archive list" }); }
   }
   async function addList(name: string) {
@@ -107,26 +132,44 @@ export default function KanbanBoard({ initial, userId, initialOpenId }: { initia
     } catch (e) { toast({ message: e instanceof Error ? e.message : "Couldn't delete card" }); }
   }
 
+  async function renameTask(taskId: string, title: string) {
+    try {
+      await api(`/api/tasks/${taskId}`, { method: "PATCH", body: JSON.stringify({ title }) });
+      setBoard((b) => mapTasks(b, (t) => (t.id === taskId ? { ...t, title } : t)));
+      toast({ message: "Card renamed", type: "success" });
+      return true;
+    } catch (e) { toast({ message: e instanceof Error ? e.message : "Couldn't rename card", type: "error" }); return false; }
+  }
+
+  function openTaskFocus(taskId: string, focus: "assignee" | "dueDate" | "column") {
+    setModalFocus(focus);
+    setOpenId(taskId);
+  }
+
+  function commentDeleted(taskId: string) {
+    setBoard((b) => mapTasks(b, (t) => (t.id === taskId ? { ...t, _count: { comments: Math.max(0, (t._count?.comments ?? 0) - 1) } } : t)));
+  }
+
   const openTask = openId ? board.columns.flatMap((c) => c.tasks).find((t) => t.id === openId) : undefined;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <p className="mb-3 text-xs text-slate-400" aria-live="polite">
-        {status === "live" ? "Live" : status === "connecting" ? "Connecting" : "Live updates are off"}
+        {status === "live" ? "Live updates on" : status === "connecting" ? "Connecting..." : "Live updates off (re-syncs every 30s)"}
       </p>
       <div className="flex min-h-0 flex-1 items-start snap-x snap-mandatory gap-4 overflow-x-auto pb-4">
         {board.columns.map((c) => (
           <div key={c.id} className="w-[85vw] shrink-0 snap-start sm:w-[300px]">
-          <BoardColumn column={c} onOpen={setOpenId} onDeleteTask={deleteTask} onDuplicateTask={duplicateTask} openTaskId={openId} onDragStart={(id) => (dragId.current = id)} onCreate={create} onRename={renameColumn} onArchive={archiveColumn}
+          <BoardColumn column={c} columns={board.columns} slug={initial.slug} onOpen={setOpenId} onOpenFocus={openTaskFocus} onRenameTask={renameTask} onMoveTask={(id, colId) => move(id, colId, null)} onDeleteTask={deleteTask} onDuplicateTask={duplicateTask} openTaskId={openId} onDragStart={(id) => (dragId.current = id)} onDragEnd={() => { dragId.current = null; }} onCreate={create} onRename={renameColumn} onArchive={archiveColumn}
             onDropTask={(colId, onTask) => { const id = dragId.current; dragId.current = null; if (id && id !== onTask) void move(id, colId, onTask); }} />
           </div>
         ))}
         <AddList onAdd={addList} />
       </div>
       {openTask && (
-        <TaskDetailModal key={openTask.id} task={openTask} columns={board.columns} members={board.members} userId={userId} myRole={board.myRole} liveComment={liveComment} onClose={() => setOpenId(null)}
+        <TaskDetailModal key={openTask.id} task={openTask} columns={board.columns} members={board.members} userId={userId} myRole={board.myRole} liveComment={liveComment} liveCommentDeleted={liveCommentDeleted} initialFocus={modalFocus} onClose={() => { setOpenId(null); setModalFocus(undefined); }}
           onUpdated={(u) => setBoard((b) => mapTasks(b, (t) => (t.id === u.id ? { ...t, ...u, _count: t._count } : t)))}
           onDeleted={(id) => setBoard((b) => ({ ...b, columns: b.columns.map((c) => ({ ...c, tasks: c.tasks.filter((t) => t.id !== id) })) }))}
-          onMove={(id, colId) => move(id, colId, null)} onCommentAdded={bump} />
+          onMove={(id, colId) => move(id, colId, null)} onCommentAdded={bump} onCommentDeleted={commentDeleted} />
       )}
     </div>
   );

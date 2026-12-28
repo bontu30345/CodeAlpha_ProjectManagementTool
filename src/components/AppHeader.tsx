@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Bell, ChevronDown, FolderKanban, LogOut, Settings, UserPlus, Users } from "lucide-react";
-import { io } from "socket.io-client";
 import { api } from "@/lib/client-api";
 import { fetchNotifications, type Notification } from "@/lib/notifications-client";
+import { useSharedSocket } from "./SocketProvider";
 
 function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "?";
@@ -19,12 +19,14 @@ export default function AppHeader({ user, breadcrumb = "Projects", projectId }: 
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [ringing, setRinging] = useState(false);
+  const { socket, notificationEvent } = useSharedSocket();
   const previousUnread = useRef<number | null>(null);
   const ringTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const socketConnected = useRef(false);
   const lastFocusFetch = useRef(0);
   const fetchGeneration = useRef("");
+  const fetchedFor = useRef("");
 
   async function refreshNotifications() {
     try {
@@ -46,21 +48,21 @@ export default function AppHeader({ user, breadcrumb = "Projects", projectId }: 
     setNotifications([]);
     setUnreadCount(0);
     previousUnread.current = null;
-    void refreshNotifications();
+    if (fetchedFor.current !== user.id) {
+      fetchedFor.current = user.id;
+      void refreshNotifications();
+    }
   }, [user.id]);
 
   useEffect(() => {
     let poll: ReturnType<typeof setInterval> | null = null;
     const startPoll = () => { if (!poll) poll = setInterval(() => { if (!socketConnected.current) void refreshNotifications(); }, 45_000); };
     const stopPoll = () => { if (poll) { clearInterval(poll); poll = null; } };
-    const url = process.env.NEXT_PUBLIC_SOCKET_URL;
-    const socket = url ? io(url, { withCredentials: true, transports: ["websocket", "polling"] }) : null;
     const connected = () => { socketConnected.current = true; stopPoll(); };
     const disconnected = () => { socketConnected.current = false; startPoll(); };
     socket?.on("connect", connected);
     socket?.on("disconnect", disconnected);
     socket?.on("connect_error", disconnected);
-    socket?.on("notification:created", () => void refreshNotifications());
     if (!socket?.connected) startPoll();
     const onFocus = () => {
       const now = Date.now();
@@ -73,17 +75,21 @@ export default function AppHeader({ user, breadcrumb = "Projects", projectId }: 
     document.addEventListener("keydown", escape);
     return () => {
       stopPoll(); window.removeEventListener("focus", onFocus); document.removeEventListener("mousedown", outside); document.removeEventListener("keydown", escape);
-      socket?.removeAllListeners(); socket?.disconnect();
+      socket?.off("connect", connected); socket?.off("disconnect", disconnected); socket?.off("connect_error", disconnected);
     };
-  }, [user.id]);
+  }, [user.id, socket]);
 
-  async function markAllRead() {
+  useEffect(() => {
+    if (notificationEvent > 0) void refreshNotifications();
+  }, [notificationEvent]);
+
+  async function markAllRead(keepUnread = false) {
     const ids = notifications.filter((item) => !item.readAt).map((item) => item.id);
     if (!ids.length) return;
     const snapshot = notifications;
     const now = new Date().toISOString();
     setNotifications((items) => items.map((item) => ids.includes(item.id) ? { ...item, readAt: now } : item));
-    setUnreadCount(0);
+    if (!keepUnread) setUnreadCount(0);
     try { await api("/api/notifications/read", { method: "PATCH", body: JSON.stringify({ ids }) }); }
     catch { setNotifications(snapshot); setUnreadCount(snapshot.filter((item) => !item.readAt).length); }
   }
@@ -92,7 +98,8 @@ export default function AppHeader({ user, breadcrumb = "Projects", projectId }: 
     const next = !notificationsOpen;
     setOpen(false);
     setNotificationsOpen(next);
-    if (next) await markAllRead();
+    if (next) await markAllRead(true);
+    else setUnreadCount(0);
   }
 
   async function openNotification(item: Notification) {
@@ -108,6 +115,9 @@ export default function AppHeader({ user, breadcrumb = "Projects", projectId }: 
   }
 
   async function signOut() {
+    setNotifications([]);
+    setUnreadCount(0);
+    fetchedFor.current = "";
     await api("/api/auth/logout", { method: "POST" });
     window.location.href = "/login";
   }

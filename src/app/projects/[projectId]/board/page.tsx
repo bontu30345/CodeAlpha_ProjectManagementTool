@@ -10,7 +10,12 @@ import type { Metadata } from "next";
 export const dynamic = "force-dynamic";
 export async function generateMetadata({ params }: { params: Promise<{ projectId: string }> }): Promise<Metadata> {
   const { projectId } = await params;
-  const project = await prisma.project.findFirst({ where: { OR: [{ id: projectId }, { slug: projectId }] }, select: { name: true } });
+  const userId = await currentUserId();
+  if (!userId) return { title: "Project | CodeAlpha" };
+  const project = await prisma.project.findFirst({
+    where: { OR: [{ id: projectId }, { slug: projectId }], members: { some: { userId } } },
+    select: { name: true },
+  });
   return { title: project ? `${project.name} | CodeAlpha Board` : "Project | CodeAlpha" };
 }
 export default async function BoardPage({ params, searchParams }: { params: Promise<{ projectId: string }>; searchParams: Promise<{ card?: string; task?: string }> }) {

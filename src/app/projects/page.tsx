@@ -3,6 +3,7 @@ import { currentUserId } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import ProjectsDashboard from "@/components/ProjectsDashboard";
 import type { Metadata } from "next";
+import { isDone } from "@/lib/task-state";
 
 export const metadata: Metadata = { title: "Projects | CodeAlpha" };
 
@@ -34,39 +35,25 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
           user: { select: { id: true, name: true, email: true } },
         },
       },
-      columns: { where: { archivedAt: null }, select: { id: true, position: true } },
+      columns: { where: { archivedAt: null }, select: { id: true, name: true, position: true } },
     },
   });
 
   const projectIds = projects.map((project) => project.id);
-  const cardGroups = projectIds.length
-    ? await prisma.taskCard.groupBy({
-        by: ["columnId", "assigneeId"],
-        where: { column: { projectId: { in: projectIds } } },
-        _count: { _all: true },
-      })
+  const tasks = projectIds.length
+    ? await prisma.taskCard.findMany({ where: { column: { projectId: { in: projectIds } } }, select: { id: true, columnId: true, assigneeId: true, completedAt: true } })
     : [];
-
   const columnProject = new Map(projects.flatMap((project) => project.columns.map((column) => [column.id, project.id] as const)));
-  const projectCardCounts = new Map(projectIds.map((id) => [id, { total: 0, assigned: 0, last: 0 }]));
-  for (const group of cardGroups) {
-    const projectId = columnProject.get(group.columnId);
+  const projectCardCounts = new Map(projectIds.map((id) => [id, { total: 0, assigned: 0, done: 0 }]));
+  for (const task of tasks) {
+    const projectId = columnProject.get(task.columnId);
     if (!projectId) continue;
+    const project = projects.find((item) => item.id === projectId)!;
+    const column = project.columns.find((item) => item.id === task.columnId);
     const counts = projectCardCounts.get(projectId)!;
-    counts.total += group._count._all;
-    if (group.assigneeId === userId) counts.assigned += group._count._all;
-  }
-  for (const project of projects) {
-    const lastColumn = [...project.columns].sort((a, b) => b.position - a.position)[0];
-    if (lastColumn) {
-      const counts = projectCardCounts.get(project.id)!;
-      counts.last = cardGroups
-        .filter((group) => group.columnId === lastColumn.id)
-        .reduce((sum, group) => sum + group._count._all, 0);
-      counts.assigned = cardGroups
-        .filter((group) => group.assigneeId === userId && columnProject.get(group.columnId) === project.id && group.columnId !== lastColumn.id)
-        .reduce((sum, group) => sum + group._count._all, 0);
-    }
+    counts.total++;
+    if (task.assigneeId === userId && !isDone(task, column ? { id: column.id, position: column.position, archivedAt: null } : undefined, project.columns.map((item) => ({ id: item.id, position: item.position, archivedAt: null })))) counts.assigned++;
+    if (isDone(task, column ? { id: column.id, position: column.position, archivedAt: null } : undefined, project.columns.map((item) => ({ id: item.id, position: item.position, archivedAt: null })))) counts.done++;
   }
 
   return (
@@ -84,7 +71,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         cardCount: projectCardCounts.get(project.id)?.total ?? 0,
         assignedCount: projectCardCounts.get(project.id)?.assigned ?? 0,
         progress: (projectCardCounts.get(project.id)?.total ?? 0) > 0
-          ? (projectCardCounts.get(project.id)?.last ?? 0) / (projectCardCounts.get(project.id)?.total ?? 1)
+          ? (projectCardCounts.get(project.id)?.done ?? 0) / (projectCardCounts.get(project.id)?.total ?? 1)
           : 0,
       }))}
       initialDrawerId={drawer}

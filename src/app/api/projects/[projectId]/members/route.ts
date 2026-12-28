@@ -2,7 +2,6 @@ import { prisma } from "@/lib/prisma";
 import { handler, ok, err, requireUser, requireRole, rateLimit } from "@/lib/api";
 import { addMemberSchema } from "@/lib/validators-resources";
 import { parseId, readJson, isPrismaCode } from "@/lib/route-helpers";
-import { z } from "zod";
 import { emitToUser } from "@/lib/events";
 
 const MEMBER_SELECT = { role: true, user: { select: { id: true, name: true, email: true } } } as const;
@@ -20,6 +19,7 @@ export const POST = handler(async (req, { params }) => {
   await requireRole(projectId, userId, "member:manage");
   rateLimit(`members:add:${userId}`, 30); // limits email enumeration
   const { email, role } = addMemberSchema.parse(await readJson(req));
+  if (role !== "MEMBER") throw err(422, "VALIDATION_ERROR", "Only the project creator may be the owner");
   const target = await prisma.user.findUnique({ where: { email }, select: { id: true } });
   if (!target) throw err(404, "USER_NOT_FOUND", "No account exists for that email");
   try {
@@ -33,25 +33,6 @@ export const POST = handler(async (req, { params }) => {
     void emitToUser(target.id, "notification:created", { message: `You were added to ${project?.name ?? "a project"}`, projectId });
     return ok(result, 201);
   } catch (e) { if (isPrismaCode(e, "P2002")) throw err(409, "ALREADY_MEMBER", "That user is already a member"); throw e; }
-});
-
-export const PATCH = handler(async (req, { params }) => {
-  const actorId = await requireUser();
-  const projectId = parseId((await params).projectId, "project id");
-  await requireRole(projectId, actorId, "member:manage");
-  const body = z.object({ userId: z.string().cuid(), role: z.enum(["OWNER", "MEMBER"]) }).parse(await readJson(req));
-  try {
-    await prisma.$transaction(async (tx) => {
-      const target = await tx.projectMember.findUnique({ where: { projectId_userId: { projectId, userId: body.userId } }, select: { id: true, role: true } });
-      if (!target) throw err(404, "NOT_FOUND", "Member not found");
-      if (target.role === "OWNER" && body.role !== "OWNER") {
-        const ownerCount = await tx.projectMember.count({ where: { projectId, role: "OWNER" } });
-        if (ownerCount <= 1) throw err(409, "LAST_OWNER", "A project must keep at least one owner");
-      }
-      await tx.projectMember.update({ where: { id: target.id }, data: { role: body.role } });
-    }, { isolationLevel: "Serializable" });
-  } catch (e) { if (isPrismaCode(e, "P2034")) throw err(409, "CONFLICT", "Concurrent change, please retry"); throw e; }
-  return ok({ updated: true });
 });
 
 /** DELETE ?userId=<id>. Owners remove anyone; any member may remove themselves. */

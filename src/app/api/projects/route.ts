@@ -18,17 +18,25 @@ export const GET = handler(async () => {
 export const POST = handler(async (req) => {
   const userId = await requireUser();
   const { name, description } = createProjectSchema.parse(await req.json().catch(() => { throw err(400, "BAD_JSON", "Malformed JSON"); }));
-  const project = await prisma.$transaction(async (tx) => {
-    const base = slugify(name);
-    let slug = base;
-    let suffix = 2;
-    while (await tx.project.findUnique({ where: { slug } })) slug = `${base}-${suffix++}`;
-    const p = await tx.project.create({ data: { name, description, slug } });
-    await tx.projectMember.create({ data: { projectId: p.id, userId, role: "OWNER" } });
-    await tx.boardColumn.createMany({
-      data: DEFAULT_PROJECT_COLUMNS.map((n, i) => ({ projectId: p.id, name: n, position: (i + 1) * GAP })),
-    });
-    return p;
-  });
+  const base = slugify(name);
+  let project = null;
+  for (let attempt = 0; attempt < 5 && !project; attempt++) {
+    try {
+      project = await prisma.$transaction(async (tx) => {
+        let slug = base;
+        let suffix = 2;
+        while (await tx.project.findUnique({ where: { slug } })) slug = `${base}-${suffix++}`;
+        const p = await tx.project.create({ data: { name, description, slug } });
+        await tx.projectMember.create({ data: { projectId: p.id, userId, role: "OWNER" } });
+        await tx.boardColumn.createMany({
+          data: DEFAULT_PROJECT_COLUMNS.map((n, i) => ({ projectId: p.id, name: n, position: (i + 1) * GAP })),
+        });
+        return p;
+      });
+    } catch (e) {
+      if ((e as { code?: string })?.code !== "P2002") throw e;
+    }
+  }
+  if (!project) throw err(409, "PROJECT_SLUG_CONFLICT", "Could not create a unique project slug");
   return ok(project, 201);
 });

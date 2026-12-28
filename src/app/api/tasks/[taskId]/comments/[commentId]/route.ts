@@ -8,13 +8,15 @@ export const DELETE = handler(async (_req, { params }) => {
   const { taskId, commentId } = await params;
   const parsedTaskId = parseId(taskId, "task id");
   const parsedCommentId = parseId(commentId, "comment id");
-  const comment = await prisma.taskComment.findUnique({ where: { id: parsedCommentId }, select: { authorId: true, task: { select: { column: { select: { projectId: true } } } } } });
-  if (!comment || comment.task.column.projectId === undefined) throw err(404, "NOT_FOUND", "Not found");
+  const comment = await prisma.taskComment.findUnique({ where: { id: parsedCommentId }, select: { authorId: true, taskId: true, task: { select: { column: { select: { projectId: true } } } } } });
+  if (!comment || comment.taskId !== parsedTaskId) throw err(404, "NOT_FOUND", "Not found");
   const projectId = comment.task.column.projectId;
   const role = await requireRole(projectId, userId, "project:read");
   if (comment.authorId !== userId && role !== "OWNER") throw err(403, "FORBIDDEN", "You cannot delete this comment");
-  try { await prisma.taskComment.deleteMany({ where: { id: parsedCommentId, taskId: parsedTaskId } }); }
-  catch (e) { if (isPrismaCode(e, "P2025")) throw err(404, "NOT_FOUND", "Not found"); throw e; }
-  void emit(projectId, "comment:deleted", { taskId: parsedTaskId, commentId: parsedCommentId });
+  try {
+    const deleted = await prisma.taskComment.deleteMany({ where: { id: parsedCommentId, taskId: parsedTaskId } });
+    if (deleted.count !== 1) throw err(404, "NOT_FOUND", "Not found");
+  } catch (e) { if (isPrismaCode(e, "P2025")) throw err(404, "NOT_FOUND", "Not found"); throw e; }
+  void emit(projectId, "comment:deleted", { taskId: parsedTaskId, commentId: parsedCommentId, deletedBy: userId });
   return ok({ deleted: true });
 });

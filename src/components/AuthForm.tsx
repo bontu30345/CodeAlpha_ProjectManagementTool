@@ -99,7 +99,6 @@ function LoginAuthForm() {
           <div className="mt-6">
             <div className="flex items-center justify-between">
               <label htmlFor="password" className="text-sm font-medium text-slate-300">Password</label>
-              <span className="text-xs text-slate-500">10+ characters</span>
             </div>
             <div className="relative mt-2">
               <input id="password" name="password" type={showPassword ? "text" : "password"} value={password} onChange={(event) => { setPassword(event.target.value); setSelectedDemo(null); setError(null); }} autoComplete="current-password" placeholder="Enter your password" className="h-12 w-full rounded-xl border border-[#202735] bg-[#0d121a] px-4 pr-12 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition focus:border-[#71e5aa]/70 focus:ring-1 focus:ring-[#71e5aa]/50" />
@@ -221,7 +220,7 @@ function RegisterAuthForm() {
           <div className="mt-6">
             <div className="flex items-center justify-between">
               <label htmlFor="register-password" className="text-sm font-medium text-slate-300">Password</label>
-              <span className="text-xs text-slate-500">8+ characters</span>
+              <span className="text-xs text-slate-500">10+ characters</span>
             </div>
             <div className="relative mt-2">
               <input id="register-password" name="password" type={showPassword ? "text" : "password"} value={password} onChange={(event) => { setPassword(event.target.value); setError(null); }} autoComplete="new-password" placeholder="Enter your password" className="h-12 w-full rounded-xl border border-[#202735] bg-[#0d121a] px-4 pr-12 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition focus:border-[#71e5aa]/70 focus:ring-1 focus:ring-[#71e5aa]/50" />

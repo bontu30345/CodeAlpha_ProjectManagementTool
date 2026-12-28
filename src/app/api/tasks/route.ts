@@ -4,7 +4,7 @@ import { createTaskSchema } from "@/lib/validators-resources";
 import { readJson, TASK_SELECT } from "@/lib/route-helpers";
 import { GAP } from "@/lib/ordering";
 import { emit } from "@/lib/events";
-import { sendTaskNotification } from "@/lib/task-notifications";
+import { notificationTimeBucket, sendTaskEmail, sendTaskNotification } from "@/lib/task-notifications";
 
 export const POST = handler(async (req) => {
   const userId = await requireUser();
@@ -29,12 +29,13 @@ export const POST = handler(async (req) => {
     });
   });
   if (body.assigneeId && body.assigneeId !== userId) {
-    await sendTaskNotification({
+    const notification = await sendTaskNotification({
       recipientId: body.assigneeId, actorId: userId, projectId, taskId: task.id, type: "TASK_ASSIGNED",
       message: `You were assigned to ${task.title}`,
-      fingerprint: `assignment:${task.id}:none:${body.assigneeId}`,
+      fingerprint: `assignment:${task.id}:none:${body.assigneeId}:${notificationTimeBucket()}`,
       emailSubject: `New task assigned: ${task.title}`,
     });
+    if (notification) void sendTaskEmail(notification, `New task assigned: ${task.title}`).catch((error) => console.error("Resend email failed", error));
   }
   void emit(projectId, "card:created", { task, by: userId });
   return ok(task, 201);

@@ -3,7 +3,8 @@ import { handler, ok, err, requireUser, requireRole } from "@/lib/api";
 import { updateTaskSchema } from "@/lib/validators-resources";
 import { parseId, readJson, isPrismaCode, TASK_SELECT } from "@/lib/route-helpers";
 import { emit } from "@/lib/events";
-import { sendTaskNotification } from "@/lib/task-notifications";
+import { notificationTimeBucket, sendTaskEmail, sendTaskNotification } from "@/lib/task-notifications";
+import { isProjectMember } from "@/lib/members";
 
 async function projectIdOf(taskId: string): Promise<string> {
   const t = await prisma.taskCard.findUnique({ where: { id: taskId }, select: { column: { select: { projectId: true } } } });
@@ -20,8 +21,8 @@ export const PATCH = handler(async (req, { params }) => {
   try {
     const result = await prisma.$transaction(async (tx) => {
       if (body.assigneeId) {
-        const m = await tx.projectMember.findUnique({ where: { projectId_userId: { projectId, userId: body.assigneeId } }, select: { id: true } });
-        if (!m) throw err(422, "ASSIGNEE_NOT_MEMBER", "Assignee must be a member of this project");
+        const m = await tx.projectMember.findUnique({ where: { projectId_userId: { projectId, userId: body.assigneeId } }, select: { userId: true } });
+        if (!isProjectMember(m ? [m.userId] : [], body.assigneeId)) throw err(422, "ASSIGNEE_NOT_MEMBER", "Assignee must be a member of this project");
       }
       const existing = await tx.taskCard.findUnique({ where: { id: taskId }, select: { assigneeId: true, title: true, dueDate: true } });
       const task = await tx.taskCard.update({
@@ -37,27 +38,39 @@ export const PATCH = handler(async (req, { params }) => {
       });
       const nextDue = body.dueDate === undefined ? existing?.dueDate?.toISOString() ?? null : body.dueDate ? new Date(body.dueDate).toISOString() : null;
       const previousDue = existing?.dueDate?.toISOString() ?? null;
-      return { task, previousAssigneeId: existing?.assigneeId ?? null, dueChanged: body.dueDate !== undefined && nextDue !== previousDue };
+      const previousAssigneeId = existing?.assigneeId ?? null;
+      const assigneeChanged = body.assigneeId !== undefined && body.assigneeId !== previousAssigneeId;
+      const recipientId = body.assigneeId ?? null;
+      return { task, previousAssigneeId, dueChanged: body.dueDate !== undefined && nextDue !== previousDue, assigneeChanged, recipientId };
     });
-    const { task, previousAssigneeId, dueChanged } = result;
-    const assigneeChanged = body.assigneeId !== undefined && body.assigneeId !== previousAssigneeId;
-    const recipientId = body.assigneeId !== undefined ? body.assigneeId : task.assignee?.id ?? null;
+    const { task, dueChanged, assigneeChanged, recipientId } = result;
     if (assigneeChanged && recipientId && recipientId !== userId) {
-      const reassigned = Boolean(previousAssigneeId);
-      await sendTaskNotification({
+      const reassigned = Boolean(result.previousAssigneeId);
+      const notification = await sendTaskNotification({
         recipientId, actorId: userId, projectId, taskId, type: reassigned ? "TASK_REASSIGNED" : "TASK_ASSIGNED",
         message: reassigned ? `You were reassigned to ${task.title}` : `You were assigned to ${task.title}`,
-        fingerprint: `assignment:${taskId}:${previousAssigneeId ?? "none"}:${recipientId}`,
-        emailSubject: reassigned ? `Task reassigned: ${task.title}` : `New task assigned: ${task.title}`,
+        fingerprint: `assignment:${taskId}:${result.previousAssigneeId ?? "none"}:${recipientId}:${notificationTimeBucket()}`,
+        emailSubject: `${reassigned ? "Task reassigned" : "New task assigned"}: ${task.title}`,
       });
+      if (notification) void sendTaskEmail(notification, `${reassigned ? "Task reassigned" : "New task assigned"}: ${task.title}`).catch((error) => console.error("Resend email failed", error));
+    } else if (assigneeChanged && result.previousAssigneeId && !recipientId) {
+      const prior = await prisma.notification.findMany({
+        where: { taskId, userId: result.previousAssigneeId, fingerprint: { startsWith: `assignment:${taskId}:` } },
+        select: { id: true, fingerprint: true },
+      });
+      await Promise.all(prior.map((notification) => prisma.notification.update({
+        where: { id: notification.id },
+        data: { fingerprint: `${notification.fingerprint}:unassigned:${notificationTimeBucket()}` },
+      })));
     }
     if (dueChanged && recipientId && recipientId !== userId) {
-      await sendTaskNotification({
+      const notification = await sendTaskNotification({
         recipientId, actorId: userId, projectId, taskId, type: "TASK_DUE_CHANGED",
         message: `The due date changed for ${task.title}`,
-        fingerprint: `due:${taskId}:${body.dueDate ?? "none"}`,
+        fingerprint: `due:${taskId}:${body.dueDate ?? "none"}:${notificationTimeBucket()}`,
         emailSubject: `Due date updated: ${task.title}`,
       });
+      if (notification) void sendTaskEmail(notification, `Due date updated: ${task.title}`).catch((error) => console.error("Resend email failed", error));
     }
     void emit(projectId, "card:updated", { taskId, task });
     return ok(task);

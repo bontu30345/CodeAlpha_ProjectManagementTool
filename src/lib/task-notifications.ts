@@ -3,6 +3,10 @@ import { emitToUser } from "./events";
 
 export type TaskNotificationType = "TASK_ASSIGNED" | "TASK_REASSIGNED" | "TASK_DUE_CHANGED" | "TASK_MENTIONED";
 
+export function notificationTimeBucket(date = new Date()) {
+  return Math.floor(date.getTime() / 60_000);
+}
+
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character]!));
 }
@@ -23,48 +27,48 @@ export async function sendTaskNotification(input: {
   emailSubject: string;
 }) {
   if (await prisma.notification.findFirst({ where: { userId: input.recipientId, fingerprint: input.fingerprint }, select: { id: true } })) return null;
-  let notification;
-  try {
-    notification = await prisma.notification.create({
-      data: { userId: input.recipientId, actorId: input.actorId, projectId: input.projectId, taskId: input.taskId, type: input.type, message: input.message, fingerprint: input.fingerprint },
-    });
-  } catch (error) {
-    if ((error as { code?: string }).code === "P2002") return null;
-    throw error;
-  }
+  await prisma.notification.createMany({
+    data: [{ userId: input.recipientId, actorId: input.actorId, projectId: input.projectId, taskId: input.taskId, type: input.type, message: input.message, fingerprint: input.fingerprint }],
+    skipDuplicates: true,
+  });
+  const notification = await prisma.notification.findFirst({ where: { userId: input.recipientId, fingerprint: input.fingerprint } });
+  if (!notification) return null;
 
   void emitToUser(input.recipientId, "notification:created", notification);
 
-  const [recipient, actor, project, task] = await Promise.all([
-    prisma.user.findUnique({ where: { id: input.recipientId }, select: { email: true } }),
-    prisma.user.findUnique({ where: { id: input.actorId }, select: { name: true } }),
-    prisma.project.findUnique({ where: { id: input.projectId }, select: { name: true, slug: true } }),
-    prisma.taskCard.findUnique({ where: { id: input.taskId }, select: { title: true, dueDate: true } }),
-  ]);
-  if (!recipient || !actor || !project || !task) return notification;
+  return notification;
+}
 
+export async function sendTaskEmail(notification: { userId: string; actorId: string; projectId: string; taskId: string | null; message: string }, emailSubject: string) {
+  if (!notification.taskId) return;
+  const [recipient, actor, project, task] = await Promise.all([
+    prisma.user.findUnique({ where: { id: notification.userId }, select: { email: true } }),
+    prisma.user.findUnique({ where: { id: notification.actorId }, select: { name: true } }),
+    prisma.project.findUnique({ where: { id: notification.projectId }, select: { name: true, slug: true } }),
+    prisma.taskCard.findUnique({ where: { id: notification.taskId }, select: { title: true, dueDate: true } }),
+  ]);
+  if (!recipient || !actor || !project || !task) return;
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) {
     console.warn("RESEND_API_KEY is not configured; in-app notification created without email.");
-    return notification;
+    return;
   }
   const origin = (process.env.APP_ORIGIN ?? "http://localhost:3000").replace(/\/$/, "");
   const dueDate = task.dueDate ? task.dueDate.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : null;
-  const link = `${origin}/projects/${project.slug}/board?task=${encodeURIComponent(input.taskId)}`;
+  const link = `${origin}/projects/${project.slug}/board?task=${encodeURIComponent(notification.taskId)}`;
   try {
     const { Resend } = await import("resend");
     const resend = new Resend(apiKey);
     const result = await resend.emails.send({
       from: process.env.RESEND_FROM_EMAIL ?? "CodeAlpha <onboarding@resend.dev>",
       to: recipient.email,
-      subject: input.emailSubject,
-      html: taskEmailHtml({ taskTitle: task.title, projectName: project.name, actorName: actor.name, dueDate, link, message: input.message }),
+      subject: emailSubject,
+      html: taskEmailHtml({ taskTitle: task.title, projectName: project.name, actorName: actor.name, dueDate, link, message: notification.message }),
     });
     if (result.error) console.error("Resend delivery failed", result.error);
   } catch (error) {
     console.error("Resend email failed", error);
   }
-  return notification;
 }
 
 export function mentionedMemberIds(body: string, members: { id: string; name: string; email: string }[]) {

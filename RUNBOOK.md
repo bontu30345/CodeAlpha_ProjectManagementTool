@@ -9,3 +9,9 @@
 - **Notification backlog**: REST `GET /api/notifications` remains the fallback. Verify unreadCount and run `PATCH /api/notifications/read` with `{ all: true }`; inspect for stuck emit-processes only after DB notification writes succeed.
 - **Column does not exist**: verify migrations/column IDs, refresh the board, and do not write against an archived column.
 - **ENOSPC on C:** set `$env:TEMP="D:\temp"; $env:TMP="D:\temp"` and ensure the alternate temporary directory exists.
+- **Task assignment not saved:** check the member is in the project, refresh and retry; inspect the request ID and 409/422/404 response. Assignment changes are separate from task-card notifications.
+- **Due date showing one day earlier or later:** store date-only values at 12:00 UTC and display UTC calendar values; verify timezone/browser/date parsing and refresh the card.
+- **Socket status stuck on "connecting":** verify `NEXT_PUBLIC_SOCKET_URL`, socket health, CORS/Cookie settings and join acknowledgment. Restart the web/socket processes and refresh.
+- **Column does not exist:** the test/local schema may not be pushed; run `npx prisma db push` locally or `npx prisma migrate deploy` in production, then regenerate and refresh.
+- **Permission denied for schema public:** grant the test database role appropriate USAGE/CREATE privileges on schema public and verify `TEST_DATABASE_URL`/database role ownership before rerunning migrations/tests.
+- **ENOSPC no space left on device on C:** set `$env:TEMP="D:\temp"; $env:TMP="D:\temp"` and ensure D:\temp exists.

@@ -4,6 +4,7 @@ import { api } from "@/lib/client-api";
 import type { Column, Comment, Task } from "@/types/board";
 import { useToast } from "./Toast";
 import { isDone as taskIsDone } from "@/lib/task-state";
+import { dueDateAtNoon } from "@/lib/due-date";
 import { btnCls, ghostCls, inputCls } from "./ui";
 import { relativeTime } from "@/lib/relative-time";
 import { addCommentIfMissing } from "@/lib/comments";
@@ -57,7 +58,7 @@ export default function TaskDetailModal({ task, columns, members = [], userId, m
     if (!title.trim()) return toast({ message: "Title can't be empty.", type: "error" });
     setBusy(true);
     try {
-      const r = await api<Partial<Task>>(`/api/tasks/${task.id}`, { method: "PATCH", body: JSON.stringify({ title: title.trim(), description: desc, dueDate: dueDate ? new Date(`${dueDate}T12:00:00.000Z`).toISOString() : null, completed }) });
+      const r = await api<Partial<Task>>(`/api/tasks/${task.id}`, { method: "PATCH", body: JSON.stringify({ title: title.trim(), description: desc, dueDate: dueDate ? dueDateAtNoon(dueDate).toISOString() : null, completed }) });
       onUpdated({ ...task, ...r });
       toast({ message: "Changes saved.", type: "success" });
     }

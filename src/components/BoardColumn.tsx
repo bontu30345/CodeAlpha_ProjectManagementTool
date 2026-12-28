@@ -4,6 +4,7 @@ import { MoreHorizontal } from "lucide-react";
 import type { Column } from "@/types/board";
 import TaskCard from "./TaskCard";
 import { btnCls, inputCls } from "./ui";
+import { TASKS_PER_COLUMN } from "@/lib/board-limits";
 type Props = { column: Column; onOpen: (id: string) => void; onDeleteTask?: (id: string) => void; onDragStart: (id: string) => void;
   onDropTask: (columnId: string, dropOnTaskId: string | null) => void; onCreate: (columnId: string, title: string) => Promise<boolean>;
   onRename: (columnId: string, name: string) => void; onArchive: (columnId: string) => void; onDuplicateTask?: (task: import("@/types/board").Task) => void; openTaskId?: string | null;
@@ -42,6 +43,9 @@ export default function BoardColumn({ column, onOpen, onDeleteTask, onDragStart,
           </div>}
         </div>
       </h2>
+      {typeof column.taskCount === "number" && column.taskCount > TASKS_PER_COLUMN && (
+        <p className="mb-3 text-xs text-amber-300">Showing the first 200 cards</p>
+      )}
       <ul className="flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain" onDragOver={(e) => e.preventDefault()}>
         {column.tasks.map((t) => <TaskCard key={t.id} task={t} columnName={column.name} columns={columns} slug={slug} onOpen={onOpen} onOpenFocus={onOpenFocus} onRenameTask={onRenameTask} onMove={onMoveTask} onDelete={onDeleteTask} onDuplicate={onDuplicateTask} selected={openTaskId === t.id} onDragStart={onDragStart} onDropOn={(id) => onDropTask(column.id, id)} />)}
         {column.tasks.length === 0 && <li className="min-h-[3rem] rounded-lg border border-dashed border-[#45516d] px-3 py-3 text-center text-sm text-slate-400">Drop cards here</li>}

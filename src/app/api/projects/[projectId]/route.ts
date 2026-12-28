@@ -30,13 +30,3 @@ export const PATCH = handler(async (req, { params }) => {
     return ok(await prisma.project.update({ where: { id: projectId }, data, select: { id: true, name: true, description: true, createdAt: true, updatedAt: true } }));
   } catch (e) { if (isPrismaCode(e, "P2025")) throw err(404, "NOT_FOUND", "Not found"); throw e; }
 });
-
-export const DELETE = handler(async (_req, { params }) => {
-  const userId = await requireUser();
-  const projectId = parseId((await params).projectId, "project id");
-  await requireRole(projectId, userId, "member:manage");
-  try {
-    await prisma.project.delete({ where: { id: projectId } });
-    return ok({ deleted: true });
-  } catch (e) { if (isPrismaCode(e, "P2025")) throw err(404, "NOT_FOUND", "Not found"); throw e; }
-});

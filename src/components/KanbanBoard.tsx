@@ -34,6 +34,11 @@ export default function KanbanBoard({ initial, userId, initialOpenId }: { initia
   const status = useProjectSocket(initial.id, {
     onCardCreated: (e) => e.payload.by !== userId && scheduleRefresh(),
     onCardMoved: (e) => e.payload.by !== userId && scheduleRefresh(),
+    onCardDeleted: (e) => {
+      const taskId = e.payload.taskId as string;
+      setBoard((b) => ({ ...b, columns: b.columns.map((column) => ({ ...column, tasks: column.tasks.filter((task) => task.id !== taskId) })) }));
+      if (openId === taskId) setOpenId(null);
+    },
     onCommentAdded: (e) => { const c = e.payload.comment as Comment | undefined; if (c && c.author.id !== userId) { bump(e.payload.taskId); setLiveComment({ taskId: e.payload.taskId, comment: c }); } },
     onCommentDeleted: (e) => {
       const taskId = e.payload.taskId as string;
@@ -51,7 +56,19 @@ export default function KanbanBoard({ initial, userId, initialOpenId }: { initia
     catch (e) { toast({ message: e instanceof Error ? e.message : "Couldn't rename list" }); }
   }
   async function archiveColumn(columnId: string) {
-    try { await api(`/api/columns/${columnId}`, { method: "DELETE" }); await refresh(); }
+    try {
+      await api(`/api/columns/${columnId}`, { method: "DELETE" });
+      await refresh();
+      toast({
+        message: "List archived.",
+        type: "success",
+        actionLabel: "Undo",
+        onAction: () => { void (async () => {
+          try { await api(`/api/columns/${columnId}`, { method: "PATCH", body: JSON.stringify({ archived: false }) }); await refresh(); }
+          catch (e) { toast({ message: e instanceof Error ? e.message : "Couldn't restore list", type: "error" }); }
+        })(); },
+      });
+    }
     catch (e) { toast({ message: e instanceof Error ? e.message : "Couldn't archive list" }); }
   }
   async function addList(name: string) {
@@ -137,7 +154,7 @@ export default function KanbanBoard({ initial, userId, initialOpenId }: { initia
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <p className="mb-3 text-xs text-slate-400" aria-live="polite">
-        {status === "live" ? "Live" : status === "connecting" ? "Connecting" : "offline"}
+        {status === "live" ? "Live updates on" : status === "connecting" ? "Connecting..." : "Live updates off (re-syncs every 30s)"}
       </p>
       <div className="flex min-h-0 flex-1 items-start snap-x snap-mandatory gap-4 overflow-x-auto pb-4">
         {board.columns.map((c) => (

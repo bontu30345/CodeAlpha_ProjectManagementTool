@@ -3,7 +3,7 @@ import { handler, ok, err, requireUser, requireRole } from "@/lib/api";
 import { updateTaskSchema } from "@/lib/validators-resources";
 import { parseId, readJson, isPrismaCode, TASK_SELECT } from "@/lib/route-helpers";
 import { emit } from "@/lib/events";
-import { notificationTimeBucket, sendTaskNotification } from "@/lib/task-notifications";
+import { notificationTimeBucket, sendTaskEmail, sendTaskNotification } from "@/lib/task-notifications";
 import { isProjectMember } from "@/lib/members";
 
 async function projectIdOf(taskId: string): Promise<string> {
@@ -46,12 +46,13 @@ export const PATCH = handler(async (req, { params }) => {
     const { task, dueChanged, assigneeChanged, recipientId } = result;
     if (assigneeChanged && recipientId && recipientId !== userId) {
       const reassigned = Boolean(result.previousAssigneeId);
-      await sendTaskNotification({
+      const notification = await sendTaskNotification({
         recipientId, actorId: userId, projectId, taskId, type: reassigned ? "TASK_REASSIGNED" : "TASK_ASSIGNED",
         message: reassigned ? `You were reassigned to ${task.title}` : `You were assigned to ${task.title}`,
         fingerprint: `assignment:${taskId}:${result.previousAssigneeId ?? "none"}:${recipientId}:${notificationTimeBucket()}`,
         emailSubject: `${reassigned ? "Task reassigned" : "New task assigned"}: ${task.title}`,
       });
+      if (notification) void sendTaskEmail(notification, `${reassigned ? "Task reassigned" : "New task assigned"}: ${task.title}`).catch((error) => console.error("Resend email failed", error));
     } else if (assigneeChanged && result.previousAssigneeId && !recipientId) {
       const prior = await prisma.notification.findMany({
         where: { taskId, userId: result.previousAssigneeId, fingerprint: { startsWith: `assignment:${taskId}:` } },
@@ -63,12 +64,13 @@ export const PATCH = handler(async (req, { params }) => {
       })));
     }
     if (dueChanged && recipientId && recipientId !== userId) {
-      await sendTaskNotification({
+      const notification = await sendTaskNotification({
         recipientId, actorId: userId, projectId, taskId, type: "TASK_DUE_CHANGED",
         message: `The due date changed for ${task.title}`,
         fingerprint: `due:${taskId}:${body.dueDate ?? "none"}:${notificationTimeBucket()}`,
         emailSubject: `Due date updated: ${task.title}`,
       });
+      if (notification) void sendTaskEmail(notification, `Due date updated: ${task.title}`).catch((error) => console.error("Resend email failed", error));
     }
     void emit(projectId, "card:updated", { taskId, task });
     return ok(task);

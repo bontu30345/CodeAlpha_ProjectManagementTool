@@ -11,7 +11,7 @@ vi.mock("@/lib/events", () => ({
 }));
 vi.mock("@/lib/task-notifications", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/task-notifications")>();
-  return { ...actual, sendTaskNotification: vi.fn(async () => null) };
+  return { ...actual, sendTaskNotification: vi.fn(async () => null), sendTaskEmail: vi.fn(async () => {}) };
 });
 
 vi.mock("@/lib/prisma", async () => {

@@ -35,7 +35,10 @@ export default function BoardColumn({ column, onOpen, onDeleteTask, onDragStart,
           <button aria-label={`Column menu for ${column.name}`} onClick={() => setMenu((v) => !v)} className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-[#27304a]"><MoreHorizontal size={18} /></button>
           {menu && <div className="absolute right-0 z-20 w-36 rounded-lg border border-[#313b54] bg-[#101624] p-1 text-sm shadow-xl">
             <button onClick={() => { const name = window.prompt("Column name", column.name)?.trim(); if (name) onRename(column.id, name); setMenu(false); }} className="w-full rounded px-3 py-2 text-left hover:bg-[#27304a]">Rename</button>
-            <button onClick={() => { onArchive(column.id); setMenu(false); }} className="w-full rounded px-3 py-2 text-left text-rose-300 hover:bg-[#27304a]">Archive</button>
+            <button onClick={() => {
+              if (window.confirm(`Archive "${column.name}" and hide its cards?`)) onArchive(column.id);
+              setMenu(false);
+            }} className="w-full rounded px-3 py-2 text-left text-rose-300 hover:bg-[#27304a]">Archive</button>
           </div>}
         </div>
       </h2>

@@ -177,16 +177,6 @@ export default function ProjectsDashboard({ user, projects: initialProjects, ini
     finally { setDrawerBusy(false); }
   }
 
-  async function deleteProject() {
-    if (!drawerProject || !window.confirm(`Delete ${drawerProject.name}? This cannot be undone.`)) return;
-    setDrawerBusy(true); setDrawerError("");
-    try {
-      await api(`/api/projects/${drawerProject.id}`, { method: "DELETE" });
-      setDrawerProject(null);
-      router.refresh();
-    } catch (err) { setDrawerError(err instanceof Error ? err.message : "Couldn't delete project."); setDrawerBusy(false); }
-  }
-
   return (
     <main className="min-h-screen bg-[#06090e] text-slate-200">
       <AppHeader user={user} breadcrumb="Projects" />
@@ -354,7 +344,6 @@ export default function ProjectsDashboard({ user, projects: initialProjects, ini
                   <label className="mt-5 block text-sm text-slate-300" htmlFor="drawer-description">Description</label>
                   <textarea id="drawer-description" name="description" defaultValue={drawerProject.description} rows={4} className="mt-2 w-full rounded-lg border border-[#202735] bg-[#0d121a] p-3 text-sm text-white" />
                   <button disabled={drawerBusy} className="mt-4 rounded-lg bg-[#71e5aa] px-4 py-2 text-sm font-bold text-[#071019] disabled:cursor-not-allowed disabled:opacity-60">{drawerBusy ? "Saving..." : "Save changes"}</button>
-                  <div className="mt-8 border-t border-[#1d2430] pt-5"><p className="text-sm font-semibold text-red-400"></p><button type="button" onClick={deleteProject} className="mt-3 rounded-lg border border-red-500/50 px-4 py-2 text-sm text-red-400">Delete project</button></div>
                   <div className="mt-3 text-sm text-rose-300" role="alert">{drawerError}</div>
                 </form>
               ) : <p className="mt-6 text-sm text-slate-400">Only project owners can change settings.</p>

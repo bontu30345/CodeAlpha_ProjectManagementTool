@@ -15,6 +15,7 @@ vi.mock("@/lib/task-notifications", async (importOriginal) => {
       await prisma.notification.createMany({ data: [{ userId: input.recipientId, actorId: input.actorId, projectId: input.projectId, taskId: input.taskId, type: input.type, message: input.message, fingerprint: input.fingerprint }], skipDuplicates: true });
       return null;
     }),
+    sendTaskEmail: vi.fn(async () => {}),
   };
 });
 vi.mock("@/lib/prisma", async () => {

@@ -3,7 +3,7 @@ import { idParam } from "@/lib/validators";
 import { handler, ok, err, requireUser, requireRole } from "@/lib/api";
 import { emit, emitToUser } from "@/lib/events";
 import { pickRecipients } from "@/lib/notifications";
-import { mentionedMemberIds, sendTaskNotification } from "@/lib/task-notifications";
+import { mentionedMemberIds, sendTaskEmail, sendTaskNotification } from "@/lib/task-notifications";
 import { CommentInputError, normalizeCommentBody } from "@/lib/comments";
 
 async function projectOf(taskId: string) {
@@ -53,12 +53,13 @@ export const POST = handler(async (req, { params }) => {
   });
   for (const notification of notifications) void emitToUser(notification.userId, "notification:created", notification);
   for (const recipientId of mentionIds) {
-    await sendTaskNotification({
+    const notification = await sendTaskNotification({
       recipientId, actorId: userId, projectId, taskId, type: "TASK_MENTIONED",
       message: `${c.author.name} mentioned you in a comment`,
       fingerprint: `mention:${taskId}:${c.id}:${recipientId}`,
       emailSubject: `${c.author.name} mentioned you in ${taskTitle}`,
     });
+    if (notification) void sendTaskEmail(notification, `${c.author.name} mentioned you in ${taskTitle}`).catch((error) => console.error("Resend email failed", error));
   }
   void emit(projectId, "comment:added", { taskId, comment: c });
   return ok(c, 201);

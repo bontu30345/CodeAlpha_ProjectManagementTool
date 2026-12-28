@@ -90,7 +90,6 @@ CodeAlpha_ProjectManagementTool/
 │   ├── schema.prisma
 │   └── seed.ts
 │
-├── public/
 │
 ├── src/
 │   ├── app/
@@ -427,7 +426,7 @@ Project membership roles:
 - `OWNER`
 - `MEMBER`
 
-Notification events include assignment and reassignment, due-date changes, mentions, comments, card moves, and project additions.
+Notification events include assignment and reassignment, due-date changes, mentions, comments, and project additions.
 
 ## Docker Setup
 

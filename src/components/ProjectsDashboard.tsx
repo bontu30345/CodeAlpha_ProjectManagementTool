@@ -8,6 +8,7 @@ import { api } from "@/lib/client-api";
 import { defaultProjectWorkflowSentence } from "@/lib/project-defaults";
 import AppHeader from "./AppHeader";
 import { useToast } from "./Toast";
+import { isDeleteConfirmed } from "@/lib/project-delete";
 
 type Member = { id: string; name: string; email: string; role: "OWNER" | "MEMBER" };
 type Project = { id: string; slug: string; name: string; description: string; createdAt: string; updatedAt: string; role: "OWNER" | "MEMBER"; members: Member[]; cardCount: number; assignedCount: number; progress: number };
@@ -42,6 +43,10 @@ export default function ProjectsDashboard({ user, projects: initialProjects, ini
   const [memberEmail, setMemberEmail] = useState("");
   const [drawerError, setDrawerError] = useState("");
   const [drawerBusy, setDrawerBusy] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deleteTypedName, setDeleteTypedName] = useState("");
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
@@ -53,6 +58,7 @@ export default function ProjectsDashboard({ user, projects: initialProjects, ini
 
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && deleteDialogOpen) { setDeleteDialogOpen(false); setDeleteTypedName(""); setDeleteError(""); return; }
       if (event.key === "Escape") { setCreateOpen(false); setProfileOpen(false); setDrawerProject(null); }
       if (event.key === "/" && !["INPUT", "TEXTAREA"].includes((event.target as HTMLElement)?.tagName)) {
         event.preventDefault();
@@ -65,7 +71,7 @@ export default function ProjectsDashboard({ user, projects: initialProjects, ini
     window.addEventListener("keydown", close);
     document.addEventListener("mousedown", outside);
     return () => { window.removeEventListener("keydown", close); document.removeEventListener("mousedown", outside); };
-  }, []);
+  }, [deleteDialogOpen]);
 
   useEffect(() => {
     if (!initialDrawerId) return;
@@ -175,6 +181,26 @@ export default function ProjectsDashboard({ user, projects: initialProjects, ini
       toast({ message: "Changes saved.", type: "success" });
     } catch (err) { const message = err instanceof Error ? err.message : "Couldn't update project."; setDrawerError(message); toast({ message, type: "error" }); }
     finally { setDrawerBusy(false); }
+  }
+
+  async function deleteProject() {
+    if (!drawerProject || !isDeleteConfirmed(deleteTypedName, drawerProject.name) || deleteBusy) return;
+    setDeleteBusy(true);
+    setDeleteError("");
+    try {
+      await api(`/api/projects/${drawerProject.id}`, { method: "DELETE" });
+      const deletedName = drawerProject.name;
+      setProjects((current) => current.filter((project) => project.id !== drawerProject.id));
+      setDeleteDialogOpen(false);
+      setDeleteTypedName("");
+      setDrawerProject(null);
+      toast({ message: `${deletedName} deleted.`, type: "success" });
+      router.refresh();
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "Couldn't delete the project.");
+    } finally {
+      setDeleteBusy(false);
+    }
   }
 
   return (
@@ -345,10 +371,30 @@ export default function ProjectsDashboard({ user, projects: initialProjects, ini
                   <textarea id="drawer-description" name="description" defaultValue={drawerProject.description} rows={4} className="mt-2 w-full rounded-lg border border-[#202735] bg-[#0d121a] p-3 text-sm text-white" />
                   <button disabled={drawerBusy} className="mt-4 rounded-lg bg-[#71e5aa] px-4 py-2 text-sm font-bold text-[#071019] disabled:cursor-not-allowed disabled:opacity-60">{drawerBusy ? "Saving..." : "Save changes"}</button>
                   <div className="mt-3 text-sm text-rose-300" role="alert">{drawerError}</div>
+                  <div className="mt-8 border-t border-[#2a1d20] pt-5">
+                    <h3 className="text-sm font-bold text-red-400">Danger zone</h3>
+                    <p className="mt-2 text-sm text-slate-400">Permanently remove this project and all of its work.</p>
+                    <button type="button" onClick={() => { setDeleteTypedName(""); setDeleteError(""); setDeleteDialogOpen(true); }} className="mt-4 rounded-lg border border-red-500/60 px-4 py-2 text-sm font-semibold text-red-400 hover:bg-red-500/10">Delete project</button>
+                  </div>
                 </form>
               ) : <p className="mt-6 text-sm text-slate-400">Only project owners can change settings.</p>
             )}
           </aside>
+        </div>
+      )}
+      {deleteDialogOpen && drawerProject && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 px-5" onMouseDown={(event) => event.target === event.currentTarget && !deleteBusy && setDeleteDialogOpen(false)}>
+          <div role="dialog" aria-modal="true" aria-labelledby="delete-project-title" className="w-full max-w-lg rounded-xl border border-red-500/30 bg-[#0d121a] p-6 shadow-2xl">
+            <h2 id="delete-project-title" className="text-xl font-bold text-white">Delete project permanently?</h2>
+            <p className="mt-3 text-sm leading-6 text-slate-300">This permanently removes all cards, comments, and every member's access to <strong className="text-white">{drawerProject.name}</strong>. This cannot be undone.</p>
+            <label htmlFor="delete-project-name" className="mt-5 block text-sm text-slate-300">Type <strong className="text-white">{drawerProject.name}</strong> to confirm</label>
+            <input id="delete-project-name" autoFocus value={deleteTypedName} onChange={(event) => setDeleteTypedName(event.target.value)} disabled={deleteBusy} className="mt-2 h-11 w-full rounded-lg border border-[#202735] bg-[#06090e] px-3 text-sm text-white outline-none focus:border-red-400" />
+            <div className="mt-3 min-h-5 text-sm text-rose-300" role="alert">{deleteError}</div>
+            <div className="mt-5 flex justify-end gap-3">
+              <button type="button" disabled={deleteBusy} onClick={() => { setDeleteDialogOpen(false); setDeleteTypedName(""); setDeleteError(""); }} className="px-4 py-2 text-sm text-slate-300 disabled:opacity-60">Cancel</button>
+              <button type="button" disabled={!isDeleteConfirmed(deleteTypedName, drawerProject.name) || deleteBusy} onClick={() => void deleteProject()} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{deleteBusy ? "Deleting..." : "Delete project"}</button>
+            </div>
+          </div>
         </div>
       )}
     </main>

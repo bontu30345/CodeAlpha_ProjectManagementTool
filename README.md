@@ -508,7 +508,7 @@ Email delivery is best-effort. Notification creation should still succeed if ema
 - The rate limiter is in-memory and operates per application process.
 - Email notifications depend on Resend configuration and successful delivery.
 - Real-time updates require the Socket.IO service to be available. Polling provides a fallback.
-
+- Deleting a project is permanent and cannot be undone. All project data, including columns, cards, comments, memberships, and related notifications, is deleted.
 ## Troubleshooting
 
 ### 1. Database Connection Error

@@ -18,12 +18,14 @@ describe("Phase C hardening", () => {
     expect(board).toContain("JSON.stringify({ archived: false })");
   });
 
-  it("does not expose project deletion UI or API", () => {
+  it("restores owner-only project deletion UI and API", () => {
     const dashboard = readFileSync(`${root}/src/components/ProjectsDashboard.tsx`, "utf8");
     const route = readFileSync(`${root}/src/app/api/projects/[projectId]/route.ts`, "utf8");
-    expect(dashboard).not.toContain("deleteProject");
-    expect(dashboard).not.toContain("Delete project");
-    expect(route).not.toMatch(/export const DELETE/);
+    expect(dashboard).toContain("deleteProject");
+    expect(dashboard).toContain("Danger zone");
+    expect(dashboard).toContain("Delete project");
+    expect(route).toMatch(/export const DELETE/);
+    expect(route).toContain('"project:delete"');
   });
 
   it("protected routes use requireUser and requireRole and do not return passwordHash", () => {
